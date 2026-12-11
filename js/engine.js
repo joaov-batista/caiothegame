@@ -23,7 +23,7 @@
       st: "free", stT: 0, combo: 0, comboT: 0, onGround: true, plat: null, jumps: 1, airDash: 1, dashCd: 0, dashT: 0,
       inv: 0, coyote: 0, dropT: 0, atk: null, flash: 0, slip: 0, squash: 0, hurtT: 0, phase: 0, t: 0, capeDrag: 0,
       jumpCut: false, specialT: 0, specialKind: 0, diveHit: false, pose: { armF: [.95, 22], armB: [.7, 18], propAng: -1.15, lean: 0, crouch: 0 },
-      dmgTaken: 0, fell: 0, glow: 0
+      dmgTaken: 0, fell: 0, glow: 0, mash: 0, parryT: 0, lastAtk: -9
     });
   };
   G.resetPlayer();
@@ -35,10 +35,17 @@
   function startAttack(kind) {
     const d = ATK[kind];
     P.st = "attack"; P.stT = 0; P.atk = { kind, d, t: 0, did: false, hit: false };
+    armParry();
     P.vx = P.dir * 0;
     P.comboT = 0;
   }
+  /** janela de parry: só vale para um ataque "limpo" (sem spam logo antes) */
+  function armParry() {
+    const fresh = P.t - (P.lastAtk ?? -9) > .45;
+    P.lastAtk = P.t; P.parryT = fresh ? .17 : 0;
+  }
   function startDive() {
+    armParry();
     P.st = "dive"; P.stT = 0; P.vy = 980; P.vx *= .3; P.comboT = 0;
     P.atk = { kind: "dive", d: { dmg: 10, poise: 12, heavy: true }, t: 0, hit: false };
     A.sfx("dive");
@@ -63,7 +70,14 @@
     const b = G.boss;
     const d = P.atk ? P.atk.d : null;
     let any = false;
-    if (b && !b.dead && b.hurt && !b.untouchable && overlap(rect, b.hurt())) {
+    // lacaios (Claude, fantasmas, ilusões, respostas...)
+    if (!P.atk.hitM) P.atk.hitM = new Set();
+    for (const m of G.minions) {
+      if (m.dead || m.intangible || P.atk.hitM.has(m) || !overlap(rect, G.minionBox(m))) continue;
+      P.atk.hitM.add(m);
+      if (G.hitMinion(m, d.dmg, P.dir, d.heavy)) { any = true; P.meter = Math.min(100, P.meter + 3); }
+    }
+    if (b && !b.dead && b.hurt && !b.untouchable && !b.def.ghost && overlap(rect, b.hurt())) {
       if (!P.atk.hit || P.atk.multi) {
         P.atk.hit = true;
         const heavy = d.heavy;
@@ -81,6 +95,7 @@
       if (overlap(rect, pb)) {
         pr.dead = true; fx.spark(pr.x, pr.y, pr.color || "#fff", 8, .8); fx.ring(pr.x, pr.y, 30, "#fff", .2, 3);
         A.sfx("deflect"); P.meter = Math.min(100, P.meter + 3); fx.stop(2); any = true;
+        if (P.parryT > 0 && pr.dmg > 0) doParry(pr.x, pr.dmg); // rebateu no tempo certo = parry
         if (pr.pogo || P.atk.kind === "dive") { /* pogo */ }
       }
     }
@@ -99,17 +114,20 @@
     const p = P, dt = DT;
     p.t += dt; p.stT += dt;
     p.inv = Math.max(0, p.inv - dt); p.dashCd = Math.max(0, p.dashCd - dt); p.flash = Math.max(0, p.flash - dt * 4);
+    p.parryT = Math.max(0, (p.parryT || 0) - dt);
     p.comboT = Math.max(0, p.comboT - dt); p.slip = Math.max(0, p.slip - dt); p.dropT = Math.max(0, p.dropT - dt);
     p.squash += (0 - p.squash) * Math.min(1, dt * 12);
     p.glow = p.meter >= 100 ? 1 : p.meter >= 50 ? .5 : 0;
-    const ax = input.axis();
+    let ax = input.axis();
+    if (G.invertT > 0) ax = -ax; // ilusão mental da Andreia
     const wasGround = p.onGround;
     if (p.onGround) { p.coyote = .1; p.jumps = 1; p.airDash = 1; } else p.coyote = Math.max(0, p.coyote - dt);
     const A_ = G.arena;
     const fric = p.slip > 0 ? .13 : (A_.fric ?? 1);
 
     if (p.st === "dead") { p.vy += GRAV * dt; p.y += p.vy * dt; if (p.y > FLOOR) { p.y = FLOOR; p.vy = 0; } p.vx *= .92; p.x += p.vx * dt; return; }
-    if (G.mode === "intro" || G.mode === "ko" && G.boss && G.boss.dead) { p.vx *= .8; if (G.mode === "ko") return; }
+    if (G.mode === "ko" && G.boss && G.boss.dead) { if (p.st === "attack" && p.atk) p.atk.t += dt; p.y = Math.min(FLOOR, p.y + 400 * dt); p.onGround = p.y >= FLOOR; buildPlayerRig(Math.abs(p.vx) > 10 ? 1 : 0); return; }
+    if (G.mode === "intro") p.vx *= .8;
 
     switch (p.st) {
       case "free": {
@@ -194,6 +212,22 @@
         if (p.hurtT <= 0) p.st = "free";
         break;
       }
+      case "grabbed": { // preso na mão do chefe: martele botões para escapar
+        p.vx = 0; p.vy = 0; p.onGround = false;
+        p.grabT = (p.grabT || 0) + dt; // trava de segurança: nunca fica preso para sempre
+        if (p.grabT > 2.5 || !G.boss || G.boss.dead || G.mode !== "fight") { G.releasePlayer(G.boss ? -G.boss.face : 1); break; }
+        for (const k of ["attack", "jump", "dash", "special"]) if (input.pressed(k, 2)) {
+          input.consume(k); p.mash++; p.squash = .4;
+          fx.text(p.x + rnd(-30, 30), p.y - 120, "!", "#ffe17d", 26, .35); fx.shake(3); A.sfx("tick");
+        }
+        if (G.grabPos) { p.x = G.grabPos.x + Math.sin(p.t * 50) * 3; p.y = G.grabPos.y; }
+        buildPlayerRig(0); return;
+      }
+      case "thrown": {
+        p.hurtT -= dt; p.vx *= .995;
+        if (p.hurtT <= 0 && p.onGround) { p.st = "free"; p.vx *= .3; }
+        break;
+      }
     }
 
     // física
@@ -203,10 +237,17 @@
     p.vy = Math.min(p.vy, 1250);
     p.x += p.vx * dt; p.y += p.vy * dt;
     if (A_.belt && p.onGround) p.x += (A_.beltDir || 1) * 90 * dt;
-    p.x = clamp(p.x, 28, W - 28);
+    if (G.windT > 0 && p.st !== "dash") p.x += G.windV * dt;
+    const lo = G.room ? G.room.x0 + 24 : 28, hi = G.room ? G.room.x1 - 24 : W - 28;
+    if (p.st === "thrown" && (p.x <= lo || p.x >= hi) && Math.abs(p.vx) > 350) { // bateu na parede
+      p.vx = -p.vx * .25; fx.shake(16); fx.stop(5); A.sfx("boom"); fx.dust(p.x, p.y - 60, 10, "#d8cfb8", 1.4);
+      fx.text(clamp(p.x, 120, W - 120), p.y - 140, "PAREDE!", "#ff6a78", 30, .9);
+      p.hp = Math.max(1, p.hp - 5); p.dmgTaken += 5;
+    }
+    p.x = clamp(p.x, lo, hi);
     p.onGround = false; p.plat = null;
     if (p.vy >= 0) {
-      for (const pl of A_.plats) {
+      for (const pl of (G.room ? [] : A_.plats)) {
         if (p.dropT <= 0 && p.x + 12 > pl.x && p.x - 12 < pl.x + pl.w && prevY <= pl.y + 3 && p.y >= pl.y) { p.y = pl.y; p.onGround = true; p.plat = pl; break; }
       }
       if (!p.onGround && prevY <= FLOOR + 2 && p.y >= FLOOR && floorSolidAt(p.x)) { p.y = FLOOR; p.onGround = true; }
@@ -217,7 +258,7 @@
         if (p.st === "dive") {
           fx.shake(7); fx.ring(p.x, p.y, 90, "#fff0b0", .3, 6); fx.dust(p.x, p.y, 12, "#d8cfb8", 1.5); A.sfx("boom"); fx.stop(3);
           const b = G.boss;
-          if (b && !b.dead && b.hurt && !b.untouchable && Math.abs(b.x - p.x) < 110 && b.h < 30) { G.hitBoss(7, { dir: sign(b.x - p.x), poise: 10, x: b.x, y: FLOOR - 40, kind: "pound" }); }
+          if (b && !b.dead && b.hurt && !b.untouchable && !b.def.ghost && Math.abs(b.x - p.x) < 110 && b.h < 30) { G.hitBoss(7, { dir: sign(b.x - p.x), poise: 10, x: b.x, y: FLOOR - 40, kind: "pound" }); }
           for (const pr of G.projs) if (!pr.solid && Math.abs(pr.x - p.x) < 110 && pr.y > FLOOR - 80) pr.dead = true;
           p.st = "free"; p.atk = null; p.stT = 0;
         }
@@ -245,7 +286,7 @@
     const p = P;
     if (p.meter >= 100) {
       p.meter = 0; p.st = "special"; p.specialT = 1.0; p.specialKind = 2; p.inv = 1.4; p.stT = 0;
-      A.sfx("ult"); fx.flash(.7, "#fff7c2"); fx.zoomT = 1.18; fx.zoomX = p.x; fx.zoomY = p.y - 80; G.timeScale = .22; G.tsT = .55;
+      A.sfx("ult"); fx.flash(.7, "#fff7c2");
       G.say("CANETADA SUPREMA!", "#ffd34d");
       setTimeout(() => { /* disparo real em updateSpecial */ }, 0);
       p.ultFire = .55;
@@ -269,13 +310,14 @@
         G.projs.length = 0;
         for (const h of G.hazs) if (!h.hole && !h.keep) h.t = h.warn + h.live + 1;
         fx.bits(480, 260, ["#ffd34d", "#fff", "#bfe9ff"], 50, 1.8, "star");
-        if (G.boss && !G.boss.dead) { G.boss.stunNow && G.boss.stunNow(); }
+        if (G.boss && !G.boss.dead) { G.boss.stunNow && G.boss.stunNow(.8); }
       }
     }
     for (let i = G.friendly.length - 1; i >= 0; i--) {
       const f = G.friendly[i]; f.life -= DT; f.x += f.vx * DT;
       const r = [f.x - f.w / 2, f.y - f.h / 2, f.w, f.h];
       for (const pr of G.projs) if (!pr.solid && !pr.dead && overlap(r, G.projBox(pr))) { pr.dead = true; fx.spark(pr.x, pr.y, "#fff", 6); }
+      for (const m of G.minions) if (!m.dead && !m.intangible && !f.hit.has(m) && overlap(r, G.minionBox(m))) { f.hit.add(m); G.hitMinion(m, f.dmg, f.dir, true); }
       const b = G.boss;
       if (b && !b.dead && b.hurt && !f.hit.has("b") && overlap(r, b.hurt())) {
         f.hit.add("b");
@@ -304,7 +346,8 @@
     } else {
       if (p.st === "dive") { armF = [1.5, 28]; armB = [1.35, 24]; prop = 1.5; lean = .1; }
       else if (p.st === "dash") { armF = [-.1, 30]; armB = [.1, 26]; prop = -.05; lean = .6; }
-      else if (p.st === "hurt") { armF = [-1.9, 24]; armB = [-2.4, 24]; prop = -2.4; lean = -.5; }
+      else if (p.st === "hurt" || p.st === "thrown") { armF = [-1.9, 24]; armB = [-2.4, 24]; prop = -2.4; lean = -.5; }
+      else if (p.st === "grabbed") { armF = [-2.2 + Math.sin(p.t * 40) * .5, 26]; armB = [-2.6 - Math.sin(p.t * 40) * .5, 26]; prop = -2.6; lean = -.3; }
       else if (p.st === "special") { armF = [-1.5, 30]; armB = [-1.2, 28]; prop = -1.5; lean = -.15; }
       else if (!p.onGround) { armF = [p.vy < 0 ? -.7 : .1, 26]; armB = [p.vy < 0 ? -1.3 : .4, 24]; prop = p.vy < 0 ? -1.0 : -.3; lean = .08; }
       else if (moving > .1) { armF = [.6 + Math.sin(p.phase) * .3, 24]; armB = [.5 - Math.sin(p.phase) * .5, 20]; prop = -.5 + Math.sin(p.phase) * .2; }
@@ -320,19 +363,38 @@
       x: p.x, y: p.y, dir: p.dir, s: 1, style: HERO, head: G.img["hero-cutout"], t: p.t, phase: p.phase, moving,
       air: !p.onGround && p.st !== "attack" || (!p.onGround && p.st === "attack" && p.atk.kind !== "low"), vy: p.vy, lean: pp.lean, crouch: pp.crouch, armF: pp.armF, armB: pp.armB,
       prop: { kind: "sword", ang: pp.propAng, glow: p.glow, scale: 1 }, capeDrag: p.capeDrag, flash: p.flash,
-      sx: 1 - p.squash * .1, sy: 1 + p.squash * .14, tilt: p.st === "hurt" ? -.3 : 0
+      sx: 1 - p.squash * .1, sy: 1 + p.squash * .14, tilt: p.st === "hurt" ? -.3 : p.st === "thrown" ? -.6 + Math.sin(p.t * 30) * .3 : p.st === "grabbed" ? .35 : 0
     };
     if (p.inv > 0 && p.st !== "dash" && Math.floor(p.t * 24) % 2 === 0 && p.st !== "special") p.rig.alpha = .45;
   }
 
+  function doParry(srcX, dmg) {
+    const p = P;
+    p.parryT = 0; p.inv = .45; G.parried = true;
+    const heal = Math.round(4 + dmg * .35);
+    p.hp = Math.min(p.maxHp, p.hp + heal); p.meter = Math.min(100, p.meter + 14);
+    G.stats.parries = (G.stats.parries || 0) + 1;
+    const x = (p.x + srcX) / 2, y = p.y - 70;
+    fx.stop(9); fx.shake(8); fx.flash(.3, "#bfe9ff"); A.sfx("parry");
+    fx.ring(x, y, 90, "#bfe9ff", .3, 7); fx.ring(x, y, 50, "#fff", .2, 4); fx.spark(x, y, "#fff", 18, 1.4);
+    fx.text(p.x, p.y - 150, "PARRY!", "#7fd8ff", 34, .9); fx.text(p.x + 40, p.y - 115, "+" + heal + " VIDA", "#7dffa8", 20, .9);
+    const b = G.boss;
+    if (b && !b.dead && Math.abs(b.x - p.x) < 240) { b.heat = Math.max(0, b.heat - 1.5); if (b.poiseLock <= 0 && b.stun <= 0) { b.poise += 12; if (b.poise >= b.poiseMax && !b.armor && !b.noStagger) stagger(b, .8); } }
+    if (G.onParry) G.onParry();
+  }
   G.hurtPlayer = function (dmg, srcX, force) {
     const p = P;
-    if (!force && (p.inv > 0 || p.st === "dead" || p.st === "special" || G.mode !== "fight")) return false;
+    if (!force && (p.inv > 0 || p.st === "dead" || p.st === "special" || p.st === "grabbed" || G.mode !== "fight")) return false;
     if (G.mode !== "fight" && !force) return false;
-    p.hp -= dmg; p.dmgTaken += dmg; p.inv = 1.1; p.flash = 1; p.combo = 0;
+    if (p.st === "dead") return false;
+    // PARRY: atacar no instante certo bloqueia o golpe e recupera vida
+    if (!force && p.parryT > 0 && (p.st === "attack" || p.st === "dive")) { doParry(srcX, dmg); return false; }
+    dmg = Math.round(dmg * (G.dmgMul || 1));
+    p.hp -= dmg; p.dmgTaken += dmg; p.inv = .8; p.flash = 1; p.combo = 0;
+    if (G.tut) p.hp = Math.max(p.hp, 25);
     p.st = "hurt"; p.hurtT = .3; p.atk = null; p.vx = (p.x < srcX ? -1 : 1) * 300; p.vy = -330; p.onGround = false;
     p.meter = Math.min(100, p.meter + 6);
-    fx.stop(7); fx.shake(14); fx.flash(.35, "#ff2a3a"); A.sfx("hurt");
+    fx.stop(5); fx.shake(14); fx.flash(.35, "#ff2a3a"); A.sfx("hurt");
     fx.spark(p.x, p.y - 60, "#ff5a6a", 14, 1);
     fx.text(p.x, p.y - 130, "-" + Math.round(dmg), "#ff6a78", 24);
     G.combo.n = 0; G.combo.t = 0;
@@ -358,6 +420,97 @@
   G.hazRect = h => [h.cx - h.w / 2, h.by - h.h, h.w, h.h];
   G.clearThreats = () => { G.projs.length = 0; G.hazs.length = 0; };
 
+  /* ---- vento (espirro, nitro...) e inversão mental ---- */
+  G.windT = 0; G.windV = 0; G.invertT = 0;
+  G.push = (v, dur) => { G.windV = v; G.windT = dur; };
+  G.invert = dur => { G.invertT = dur; fx.flash(.4, "#b06aff"); A.sfx("glitch"); };
+
+  /* ---- agarrão e arremesso (anti-spam) ---- */
+  G.grabPlayer = function (b) {
+    const p = P;
+    if (p.st === "dead" || p.st === "dash" || p.st === "special" || G.mode !== "fight") return false;
+    p.st = "grabbed"; p.grabT = 0; p.mash = 0; p.atk = null; p.vx = p.vy = 0; p.inv = 0; G.grabPos = { x: p.x, y: p.y };
+    G.combo.n = 0; G.combo.t = 0;
+    A.sfx("grab"); fx.stop(6); fx.shake(10); fx.flash(.25, "#ff2a3a");
+    fx.text(p.x, p.y - 150, "AGARRADO! APERTE TUDO!", "#ffe17d", 22, 1);
+    return true;
+  };
+  G.throwPlayer = function (dir, dmg, srcX) {
+    const p = P;
+    if (p.st !== "grabbed") return;
+    p.st = "free"; G.grabPos = null;
+    G.hurtPlayer(dmg, srcX, true);
+    if (p.st === "dead") return;
+    p.st = "thrown"; p.hurtT = .75; p.vx = dir * 1050; p.vy = -560; p.onGround = false; p.inv = 1.2;
+    A.sfx("throw"); fx.shake(18);
+    for (let i = 0; i < 6; i++) fx.line(p.x, p.y - 20 - i * 14, -dir * rnd(60, 120), "#fff");
+  };
+  G.releasePlayer = function (dir) {
+    const p = P;
+    if (p.st !== "grabbed") return;
+    p.st = "free"; G.grabPos = null; p.vx = dir * 420; p.vy = -460; p.onGround = false; p.inv = .6; p.meter = Math.min(100, p.meter + 15);
+    fx.text(p.x, p.y - 150, "ESCAPOU!", "#7dffa8", 28, 1); A.sfx("pogo"); fx.ring(p.x, p.y - 50, 80, "#7dffa8", .35, 6);
+  };
+
+  /* ---- lacaios: Claude, fantasmas, ilusões, alternativas de prova... ---- */
+  G.minions = [];
+  G.minion = function (o) {
+    const m = Object.assign({ x: 480, y: FLOOR - 80, w: 50, h: 60, hp: 10, maxHp: 0, t: 0, face: -1, dead: false, flash: 0, kx: 0, touch: 0, alpha: 1, bubble: null }, o);
+    if (!m.maxHp) m.maxHp = m.hp;
+    m.say = (s, d = 1.6) => { m.bubble = { s, t: d, max: d }; };
+    G.minions.push(m); return m;
+  };
+  G.minionBox = m => [m.x - m.w / 2, m.y - m.h / 2, m.w, m.h];
+  G.hitMinion = function (m, dmg, dir = 1, heavy) {
+    if (m.dead || m.intangible) return false;
+    m.hp -= dmg; m.flash = .15; m.kx = dir * (heavy ? 6 : 3);
+    G.combo.n++; G.combo.t = 2.2; G.combo.pop = 1; G.stats.hits++; G.stats.maxCombo = Math.max(G.stats.maxCombo || 0, G.combo.n);
+    fx.stop(heavy ? 4 : 2); fx.shake(heavy ? 6 : 3); fx.spark(m.x, m.y, m.color || "#fff0b0", 9, 1, dir > 0 ? 0 : Math.PI);
+    fx.text(m.x + rnd(-14, 14), m.y - m.h / 2 - 10, String(Math.round(dmg)), "#fff", 20); A.sfx(heavy ? "hitH" : "hit");
+    if (m.onHit) m.onHit(m, dmg);
+    if (m.hp <= 0 && !m.dead) { m.dead = true; fx.ring(m.x, m.y, 70, m.color || "#fff", .35, 6); fx.bits(m.x, m.y, [m.color || "#fff", "#fff"], 16, 1.2, "star"); if (m.onDie) m.onDie(m); }
+    return true;
+  };
+  G.killMinions = (poof = true) => {
+    for (const m of G.minions) if (!m.dead) { m.dead = true; if (poof) fx.bits(m.x, m.y, [m.color || "#fff", "#fff"], 10, 1, "star"); if (m.onGone) m.onGone(m); }
+    G.minions.length = 0;
+  };
+  function updateMinions() {
+    const p = P;
+    for (let i = G.minions.length - 1; i >= 0; i--) {
+      const m = G.minions[i];
+      m.t += DT; m.flash = Math.max(0, m.flash - DT * 4);
+      m.x += m.kx * 60 * DT; m.kx *= .85; m.x = clamp(m.x, 20, W - 20);
+      if (m.bubble) { m.bubble.t -= DT; if (m.bubble.t <= 0) m.bubble = null; }
+      if (!m.dead && m.update) m.update(m);
+      if (!m.dead && m.touch > 0 && !m.intangible && G.mode === "fight" && overlap(G.minionBox(m), [p.x - 13, p.y - 68, 26, 68])) G.hurtPlayer(m.touch, m.x);
+      if (!m.dead && m.life !== undefined) { m.life -= DT; if (m.life <= 0) { m.dead = true; if (m.onExpire) m.onExpire(m); } }
+      if (m.dead) G.minions.splice(i, 1);
+    }
+  }
+  function drawBubble(c, x, topY, bubble) {
+    const u = bubble.t / bubble.max, a = Math.min(1, u * 5, (1 - u) * 8 + .2);
+    c.save(); c.globalAlpha = a; c.font = "800 15px 'Trebuchet MS',sans-serif"; const tw = c.measureText(bubble.s).width + 24;
+    const bx = clamp(x, tw / 2 + 8, W - tw / 2 - 8), by = Math.max(100, topY);
+    c.fillStyle = "#fff"; G.rr(c, bx - tw / 2, by - 20, tw, 32, 12); c.fill(); c.strokeStyle = "#150f1c"; c.lineWidth = 3; c.stroke();
+    const tx = clamp(x, bx - tw / 2 + 14, bx + tw / 2 - 14);
+    c.beginPath(); c.moveTo(tx - 6, by + 11); c.lineTo(tx, by + 22); c.lineTo(tx + 6, by + 11); c.fillStyle = "#fff"; c.fill();
+    c.fillStyle = "#150f1c"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(bubble.s, bx, by - 3); c.restore();
+  }
+  G.drawBubble = drawBubble;
+  function drawMinions(c) {
+    for (const m of G.minions) {
+      c.save(); c.globalAlpha = m.alpha;
+      if (m.draw) m.draw(c, m);
+      if (m.flash > 0) { c.globalCompositeOperation = "lighter"; c.globalAlpha = m.flash * 3; c.fillStyle = "#fff"; c.beginPath(); c.ellipse(m.x, m.y, m.w * .6, m.h * .6, 0, 0, TAU); c.fill(); }
+      c.restore();
+      if (m.maxHp > 1 && m.hp < m.maxHp && !m.hideHp) { const w = Math.max(30, m.w); c.fillStyle = "#150f1c"; c.fillRect(m.x - w / 2 - 1, m.y - m.h / 2 - 16, w + 2, 7); c.fillStyle = m.color || "#ff6a78"; c.fillRect(m.x - w / 2, m.y - m.h / 2 - 15, w * clamp(m.hp / m.maxHp, 0, 1), 5); }
+      if (m.bubble) drawBubble(c, m.x, m.y - m.h / 2 - 34, m.bubble);
+    }
+  }
+  /** texto/código/número como projétil */
+  G.glyph = (o) => G.proj(Object.assign({ kind: "glyph", r: 14, txt: "{ }", color: "#7fd8ff" }, o));
+
   function updateProjs() {
     const p = P;
     for (let i = G.projs.length - 1; i >= 0; i--) {
@@ -375,7 +528,7 @@
       if (!o.dead && !o.rect && o.y - o.r < -60 && o.vy < 0) o.dead = true;
       if (!o.dead && G.mode === "fight") {
         const pb = G.projBox(o), hb = [p.x - 13, p.y - 68, 26, 68];
-        if (o.dmg > 0 && overlap(pb, hb)) { if (G.hurtPlayer(o.dmg, o.x)) { if (!o.pierce) o.dead = true; if (o.onHit) o.onHit(o); } }
+        if (o.dmg > 0 && overlap(pb, hb)) { G.parried = false; if (G.hurtPlayer(o.dmg, o.x)) { if (!o.pierce) o.dead = true; if (o.onHit) o.onHit(o); } else if (G.parried) { o.dead = true; G.parried = false; } }
       }
       if (o.life <= 0 || o.x < -100 || o.x > W + 100 || o.y > H + 100) { if (!o.dead && o.onExpire) o.onExpire(o); o.dead = true; }
       if (o.dead) { if (o.onDie) o.onDie(o); G.projs.splice(i, 1); }
@@ -401,8 +554,10 @@
   /* ================= CHEFE ================= */
   G.boss = null;
   G.makeBoss = function (def) {
+    const HPM = 1.4; // chefes 40% mais resistentes
     const b = {
-      def, x: 700, h: 0, face: -1, hp: def.hp, maxHp: def.hp, poise: 0, stun: 0, phase: 0, rage: 1, inv: 0, flash: 0, t: 0, dead: false,
+      def, x: 700, h: 0, face: -1, hp: Math.round(def.hp * HPM), maxHp: Math.round(def.hp * HPM), poise: 0, stun: 0, phase: 0, rage: def.rage0 || 1.05, inv: 0, flash: 0, t: 0, dead: false,
+      heat: 0, countering: false, superQ: false, poiseMax: Math.round((def.poise || 40) * 2.1), poiseLock: 0, stunMax: 1,
       pose: Object.assign({}, POSES.idle, { armF: POSES.idle.armF.slice(), armB: POSES.idle.armB.slice() }), target: POSES.idle,
       gen: null, wt: .5, moving: 0, phaseW: 0, armor: false, alpha: 1, say: null, untouchable: false, kx: 0, vis: true, lit: 0, noStagger: !!def.noStagger,
       bw: def.bw || 80 * def.s, bh: def.bh || 150 * def.s, extra: {}, intro: true
@@ -431,22 +586,78 @@
       if (land) { fx.shake(9); fx.dust(b.x, FLOOR, 10, "#d8cfb8", 1.3); fx.ring(b.x, FLOOR, 100, "#fff", .3, 5); A.sfx("boom"); }
     };
     b.shot = (n) => { A.sfx("shot"); };
-    b.stunNow = () => stagger(b);
+    /** true uma única vez logo após trocar de fase: hora do golpe especial */
+    b.takeSuper = () => { if (b.superQ) { b.superQ = false; return true; } return false; };
+    /** interrompe o padrão atual e roda outro gerador agora */
+    b.interrupt = (gen) => { if (P.st === "grabbed") G.releasePlayer(-b.face); b.countering = false; b.tint = null; b.gen = gen; b.wt = 0; b.moving = 0; b.armor = false; b.untouchable = false; b.alpha = 1; b.vis = true; G.hazs = G.hazs.filter(h => !(h.follow === b)); };
+    b.stunNow = (d) => stagger(b, d);
     b.update = () => updateBoss(b);
     return b;
   };
-  function stagger(b) {
-    if (b.dead || b.stun > 0) return;
-    b.stun = 1.7; b.poise = 0; b.gen = null; b.wt = 0; b.moving = 0; b.armor = false; b.untouchable = false; b.alpha = 1;
+  /* ---------- ANTI-SPAM: o chefe perde a paciência, agarra e arremessa ---------- */
+  const GRAB_SAY = ["CHEGA!", "PARA DE SPAMMAR!", "VEM CÁ!", "TÁ ACHANDO QUE É BAGUNÇA?"];
+  function heatMax(b) { return (b.def.heatMax || 4.3) - b.phase * .45; }
+  function* grabCounter(b) {
+    const def = b.def;
+    b.countering = true; b.armor = true; b.heat = 0; b.poise *= .5;
+    if (b.h > 0) yield* b.go(b.x, 0, .12);
+    b.faceP(); b.setPose("guard", 40);
+    b.say(def.grabSay ? G.pick(def.grabSay) : G.pick(GRAB_SAY), 1.5);
+    fx.text(b.x, FLOOR - b.h - b.bh - 24, "!!", "#ff3a3a", 52, .45); A.sfx("warn"); b.lit = 1;
+    b.tint = { c: "#ff2a3a", a: .35 };
+    yield Math.max(.16, .26 / b.rage); // janela de reação: ESQUIVE!
+    b.tint = null; b.setPose("charge", 40);
+    const dir = b.face; let t = 0, got = false;
+    while (t < .2) {
+      t += DT; b.x = clamp(b.x + dir * 620 * DT, 60, W - 60); b.moving = 1;
+      const hx = b.x + dir * b.bw * .55;
+      if (Math.abs(P.x - hx) < 58 + b.bw * .3 && P.y > FLOOR - b.h - b.bh - 70 && G.grabPlayer(b)) { got = true; break; }
+      yield 0;
+    }
+    b.moving = 0;
+    if (!got) { // errou: janela de punição
+      b.armor = false; b.setPose("stagger", 12); b.say(def.missSay || "ERREI?!", 1); fx.text(b.x, FLOOR - b.bh - 30, "BRECHA!", "#7dffa8", 24, .8);
+      yield .75; b.countering = false; b.setPose("idle"); return;
+    }
+    // segurando: o jogador martela para escapar
+    b.setPose("taunt", 18);
+    const need = 8 + b.phase * 2, hold = .95;
+    let ht = 0;
+    while (ht < hold) {
+      ht += DT;
+      G.grabPos = { x: clamp(b.x + b.face * (b.bw * .45 + 22), 40, W - 40), y: FLOOR - b.h - b.bh * .55 };
+      if (P.st !== "grabbed") break;
+      if (P.mash >= need) { G.releasePlayer(-b.face); b.armor = false; b.stun = .01; b.countering = false; stagger(b, .55); return; }
+      yield 0;
+    }
+    if (P.st === "grabbed") {
+      b.setPose("throw", 30); yield .06;
+      if (def.onThrow) def.onThrow(b);
+      G.throwPlayer(b.face, (def.throwDmg || 14) + b.phase * 2, b.x);
+      b.say(def.throwSay ? G.pick(def.throwSay) : "TCHAU!", 1);
+    }
+    yield .5; b.armor = false; b.countering = false; b.setPose("idle");
+  }
+  G.grabCounter = grabCounter;
+  function triggerCounter(b) {
+    b.heat = 0;
+    const gen = b.def.counter ? b.def.counter(b) : grabCounter(b);
+    b.interrupt(gen);
+  }
+
+  function stagger(b, dur) {
+    if (b.dead || b.stun > 0.02) return;
+    b.stun = b.stunMax = dur || 1.05; b.poise = 0; b.poiseLock = 3.5; b.heat = 0; b.gen = null; b.wt = 0; b.moving = 0; b.armor = false; b.untouchable = false; b.alpha = 1; b.countering = false; b.tint = null; b.vis = true;
+    if (P.st === "grabbed") G.releasePlayer(-b.face);
     G.hazs = G.hazs.filter(h => !(h.follow === b));
     fx.text(b.x, FLOOR - b.h - b.bh - 20, "QUEBRADO!", "#ffe17d", 26); A.sfx("stagger"); fx.shake(8); fx.ring(b.x, FLOOR - b.h - b.bh * .6, 90, "#ffe17d", .4, 6);
     if (b.def.onStagger) b.def.onStagger(b);
   }
   G.hitBoss = function (dmg, o = {}) {
     const b = G.boss;
-    if (!b || b.dead || b.inv > 0 || b.untouchable) return false;
-    const d = dmg * (b.stun > 0 ? 1.5 : 1) * (b.def.armorMul && b.armor ? b.def.armorMul : 1);
-    b.hp -= d; b.flash = .14; b.poise += (o.poise ?? dmg);
+    if (!b || b.dead || (b.inv > 0 && !o.via) || (b.untouchable && !o.via) || (b.def.ghost && !o.via)) return false;
+    const d = dmg * (b.stun > 0 ? 1.25 : 1) * (b.def.armorMul && b.armor ? b.def.armorMul : 1) * (b.dmgTakenMul || 1);
+    b.hp -= d; b.flash = .14; if (b.poiseLock <= 0 && b.stun <= 0) b.poise += (o.poise ?? dmg);
     if (!b.armor && !b.noStagger) b.kx = (o.dir || 1) * (o.heavy ? 5 : 2);
     G.combo.n++; G.combo.t = 2.2; G.combo.pop = 1; G.stats.hits++; G.stats.maxCombo = Math.max(G.stats.maxCombo || 0, G.combo.n);
     const heavy = o.heavy || d >= 12;
@@ -457,26 +668,35 @@
     if (heavy) fx.flash(.12, "#fff");
     A.sfx(heavy ? "hitH" : "hit");
     G.stats.dmg += d;
+    if (G.tut) { b.hp = Math.max(b.hp, b.maxHp * .8); G.tut.hits++; }
+    if (b.def.onHurt) b.def.onHurt(b, d, o);
+    // anti-spam: golpes seguidos enchem a "paciência" do chefe
+    if (!o.free && b.stun <= 0 && !b.countering) b.heat += o.kind === "a3" || o.kind === "lunge" ? 1.2 : 1;
     // fases
     const ph = b.def.phases || [];
     if (b.hp > 0 && b.phase < ph.length && b.hp / b.maxHp <= ph[b.phase]) phaseUp(b);
-    else if (b.hp > 0 && !b.armor && !b.noStagger && b.poise >= (b.def.poise || 40) && b.stun <= 0) stagger(b);
+    else if (b.hp > 0 && !b.armor && !b.noStagger && b.poise >= b.poiseMax && b.stun <= 0) stagger(b);
+    else if (b.hp > 0 && b.stun <= 0 && !b.countering && b.inv <= 0 && b.heat >= heatMax(b) && G.mode === "fight") triggerCounter(b);
     if (b.hp <= 0) { b.hp = 0; killBoss(b); }
     return true;
   };
   function phaseUp(b) {
-    b.phase++; b.rage += .12; b.inv = 1.9; b.gen = null; b.wt = 0; b.stun = 0; b.armor = false; b.untouchable = false; b.alpha = 1; b.moving = 0; b.poise = 0; b.h = 0;
-    G.hazs = G.hazs.filter(h => h.hole); G.projs.length = 0;
+    b.phase++; b.rage += .22; b.inv = 1.9; b.gen = null; b.wt = 0; b.stun = 0; b.armor = false; b.untouchable = false; b.alpha = 1; b.moving = 0; b.poise = 0; b.h = 0;
+    b.heat = 0; b.countering = false; b.superQ = true; b.tint = null; b.vis = true;
+    if (P.st === "grabbed") G.releasePlayer(-b.face);
+    G.hazs = G.hazs.filter(h => h.hole); G.projs.length = 0; G.killMinions();
     b.setPose("taunt", 10); A.sfx("phase"); fx.shake(18); fx.flash(.6, "#fff"); fx.ring(b.x, FLOOR - 90, 220, "#ffd34d", .6, 10);
     fx.bits(b.x, FLOOR - 100, ["#ffd34d", "#fff", b.def.color], 30, 1.6, "star");
     b.say(b.def.phaseSay ? b.def.phaseSay[b.phase - 1] : "AGORA É PRA VALER!", 2);
     G.banner("FASE " + (b.phase + 1), b.def.name, "#ff7a7a");
-    P.hp = Math.min(P.maxHp, P.hp + 12); P.meter = Math.min(100, P.meter + 25); fx.text(P.x, P.y - 140, "+12 VIGOR", "#7dffa8", 22);
+    P.hp = Math.min(P.maxHp, P.hp + 6); P.meter = Math.min(100, P.meter + 15); fx.text(P.x, P.y - 140, "+6 VIGOR", "#7dffa8", 22);
     A.intensity = Math.min(2, b.phase); if (b.def.onPhase) b.def.onPhase(b);
   }
   function killBoss(b) {
-    b.dead = true; b.gen = null; G.mode = "ko"; G.koT = 0; G.hazs = G.hazs.filter(h => false); G.projs.length = 0;
-    G.timeScale = .28; G.tsT = 1.7; fx.zoomT = 1.25; fx.zoomX = b.x; fx.zoomY = FLOOR - 100; fx.flash(.9, "#fff"); fx.shake(26); A.sfx("ko"); A.stop();
+    b.dead = true; b.gen = null; G.mode = "ko"; G.cine = null; G.koT = 0; G.hazs = G.hazs.filter(h => false); G.projs.length = 0; G.killMinions();
+    if (P.st === "grabbed") G.releasePlayer(-b.face);
+    G.invertT = 0; G.windT = 0; G.room = null; b.tint = null; b.vis = true; b.alpha = 1;
+    G.timeScale = .4; G.tsT = 1.2; fx.flash(.9, "#fff"); fx.shake(26); A.sfx("ko"); A.stop();
     b.setPose("stagger", 8);
     G.banner("K.O.!", "", "#ffd34d", 1.6);
   }
@@ -484,7 +704,7 @@
     const def = b.def;
     b.t += DT; b.flash = Math.max(0, b.flash - DT * 4); b.inv = Math.max(0, b.inv - DT);
     if (b.bubble) { b.bubble.t -= DT; if (b.bubble.t <= 0) b.bubble = null; }
-    b.x += b.kx * 60 * DT; b.kx *= .85; b.x = clamp(b.x, 60, W - 60);
+    b.x += b.kx * 60 * DT; b.kx *= .85; b.x = G.room ? clamp(b.x, G.room.x0 + 50, G.room.x1 - 50) : clamp(b.x, 60, W - 60);
     // pose
     const tg = b.target, k = Math.min(1, DT * (b.tk || 14));
     const ps = b.pose;
@@ -502,8 +722,11 @@
       return;
     }
     if (b.inv > 0) { return; }
-    if (b.hp / b.maxHp < 1) b.poise = Math.max(0, b.poise - 5 * DT);
+    if (b.hp / b.maxHp < 1) b.poise = Math.max(0, b.poise - 7 * DT);
+    b.heat = Math.max(0, b.heat - (b.def.heatDecay || 1.5) * DT);
+    b.poiseLock = Math.max(0, b.poiseLock - DT);
     if (G.mode !== "fight") return;
+    if (G.tut && !b.gen) { tutBoss(b); return; }
     b.wt -= DT;
     if (b.wt <= 0) {
       if (!b.gen) b.gen = def.brain(b);
@@ -520,6 +743,70 @@
     for (const l of pool) { r -= (l[2] || 1); if (r <= 0) { b.last = l[0]; return l[0]; } }
     b.last = pool[0][0]; return pool[0][0];
   };
+
+  /* ================= TUTORIAL INTERATIVO ================= */
+  G.tut = null;
+  const K = k => G.key(k);
+  const TUT = [
+    { k: () => [K("move")], t: () => [K("move") + " para andar."], m: ["Arraste o JOYSTICK (lado esquerdo) para andar."], done: s => s.walk > 260 },
+    { k: () => [K("jump")], t: () => [K("jump") + " para pular.", "Aperte de novo no ar: PULO DUPLO."], m: ["▲ para pular (ou joystick pra cima).", "Toque de novo no ar: PULO DUPLO."], done: s => s.dbl },
+    { k: () => [K("atk")], t: () => [K("atk") + " para atacar.", "Acerte 3 golpes seguidos: COMBO."], m: ["⚔ para atacar.", "Acerte 3 golpes seguidos: COMBO."], done: s => s.hits >= 3 },
+    { k: () => [K("dash")], t: () => [K("dash") + " para ESQUIVAR.", "Durante a esquiva você fica invulnerável."], m: ["≫ para ESQUIVAR.", "Durante a esquiva você fica invulnerável."], done: s => s.dash },
+    { k: () => [K("down"), "+", K("atk")], t: () => ["No ar: " + K("down") + " + " + K("atk") + " = golpe pra baixo.", "Ele quica no chefe e nos projéteis."], m: ["No ar: joystick ↓ + ⚔ = golpe pra baixo.", "Ele quica no chefe e nos projéteis."], done: s => s.dive },
+    { k: () => [K("atk"), "NA HORA!"], t: () => ["PARRY: espere o papel chegar e aperte " + K("atk") + " BEM NA HORA.", "Bloqueia o golpe e RECUPERA VIDA. Não aperte antes!"], m: ["PARRY: espere o papel chegar e toque ⚔ BEM NA HORA.", "Bloqueia o golpe e RECUPERA VIDA. Não aperte antes!"], done: s => s.parries >= 2, boss: "parry" },
+    { k: () => [K("dash"), "!!"], t: () => ["Bater sem parar esgota a PACIÊNCIA (barra vermelha):", "o chefe te AGARRA. Piscou vermelho? ESQUIVE (" + K("dash") + "). Preso? Aperte tudo!"], m: ["Bater sem parar esgota a PACIÊNCIA (barra vermelha):", "o chefe te AGARRA. Piscou vermelho? ESQUIVE (≫). Preso? Toque tudo!"], done: s => s.counterDone, boss: "counter" },
+    { k: () => [K("sp")], t: () => [K("sp") + " = ESPECIAL quando a barra azul passa de 50%.", "Com 100%: ULTIMATE (Canetada Suprema)."], m: ["★ = ESPECIAL quando a barra azul passa de 50%.", "Com 100%: ULTIMATE (Canetada Suprema)."], done: s => s.special, give: 100 }
+  ];
+  G.startTutorial = function () { G.tut = { step: 0, walk: 0, hits: 0, parries: 0, dbl: false, dash: false, dive: false, special: false, counterDone: false, okT: 0, bt: 0, lastX: null, touch: !!G.isTouch }; };
+  G.endTutorial = function (skipped) {
+    if (!G.tut) return;
+    G.tut = null; const b = G.boss;
+    if (b && !b.dead) { b.hp = b.maxHp; b.heat = 0; b.poise = 0; b.interrupt(null); b.gen = null; b.wt = 1; }
+    G.clearThreats(); P.hp = P.maxHp; P.meter = 20; G.stats = { hits: 0, dmg: 0, time: 0 };
+    G.banner(skipped ? "LUTE!" : "TREINO CONCLUÍDO", skipped ? "" : "AGORA É PRA VALER!", "#ffd34d", 1.6); A.sfx("ok");
+    if (G.onTutorialEnd) G.onTutorialEnd();
+  };
+  function tutUpdate() {
+    const s = G.tut, st = TUT[s.step]; if (!st || G.mode !== "fight") return;
+    if (s.lastX !== null && P.onGround) s.walk += Math.abs(P.x - s.lastX); s.lastX = P.x;
+    if (!P.onGround && P.jumps === 0) s.dbl = true;
+    if (P.st === "dash") s.dash = true;
+    if (P.st === "dive") s.dive = true;
+    if (P.st === "special") s.special = true;
+    s.parries = G.stats.parries || 0;
+    if (st.give && P.meter < st.give && !s.gave) { s.gave = true; P.meter = st.give; }
+    if (s.okT > 0) { s.okT -= DT; if (s.okT <= 0) { s.step++; s.bt = 0; s.hits = 0; G.stats.parries = 0; s.parries = 0; if (s.step >= TUT.length) G.endTutorial(false); } return; }
+    if (st.done(s)) { s.okT = .9; A.sfx("right"); fx.text(P.x, P.y - 150, "ISSO!", "#7dffa8", 30, .9); }
+  }
+  function tutBoss(b) {
+    const s = G.tut, st = TUT[s.step]; b.faceP(); b.setPose("idle"); b.moving = 0;
+    if (!st || s.okT > 0) return;
+    s.bt += DT;
+    if (st.boss === "parry" && s.bt > 1.9) {
+      s.bt = 0; b.setPose("throw"); A.sfx("shot"); fx.text(b.x, FLOOR - b.bh - 20, "!", "#7fd8ff", 36, .4);
+      const y = FLOOR - 50, x = b.x + b.face * 60; G.proj({ kind: "paper", x, y, vx: sign(P.x - x) * 260, vy: 0, r: 14, dmg: 6, spin: 6, life: 4 });
+    }
+    if (st.boss === "counter") {
+      if (!s.armed && s.bt > 1.6) { s.armed = true; b.interrupt(grabCounter(b)); s.watch = true; }
+      if (s.watch && !b.countering && s.armed && s.bt > 2.2) { s.counterDone = true; }
+    }
+  }
+  function drawTut(c) {
+    const s = G.tut, st = TUT[s.step]; if (!st || G.mode === "intro") return;
+    const lines = s.touch ? st.m : st.t(), keys = st.k(), w = 640, h = 104, x = (W - w) / 2, y = H - h - 12;
+    c.save();
+    c.fillStyle = "rgba(10,8,24,.82)"; G.rr(c, x, y, w, h, 14); c.fill(); c.strokeStyle = s.okT > 0 ? "#7dffa8" : "#ffd34d"; c.lineWidth = 3; c.stroke();
+    c.textAlign = "left"; c.textBaseline = "middle"; c.font = "900 12px 'Trebuchet MS',sans-serif"; c.fillStyle = "#ffd34d";
+    c.fillText("TREINO " + (s.step + 1) + "/" + TUT.length + (s.touch ? "" : G.padOn ? "   ·   SHARE/SELECT pula o treino" : "   ·   ENTER pula o treino"), x + 16, y + 16);
+    if (!s.touch) { // teclas desenhadas
+      let kx = x + w - 16; c.font = "900 15px 'Trebuchet MS',sans-serif";
+      for (let i = keys.length - 1; i >= 0; i--) { const lab = keys[i], kw = Math.max(30, c.measureText(lab).width + 16); kx -= kw; const plain = lab === "+"; if (!plain) { c.fillStyle = "#f4efe3"; G.rr(c, kx, y + 6, kw, 26, 6); c.fill(); c.fillStyle = "#b8b0a0"; c.fillRect(kx + 3, y + 28, kw - 6, 3); } c.fillStyle = plain ? "#fff" : "#150f1c"; c.textAlign = "center"; c.fillText(lab, kx + kw / 2, y + 19); kx -= 6; }
+    }
+    c.textAlign = "left"; c.font = "800 17px 'Trebuchet MS',sans-serif"; c.fillStyle = "#fff";
+    lines.forEach((l, i) => c.fillText(l, x + 16, y + 50 + i * 26));
+    if (s.okT > 0) { c.textAlign = "right"; c.font = "900 22px 'Trebuchet MS',sans-serif"; c.fillStyle = "#7dffa8"; c.fillText("✔", x + w - 18, y + h - 22); }
+    c.restore();
+  }
 
   /* ================= HUD / BANNERS ================= */
   G.combo = { n: 0, t: 0, pop: 0 };
@@ -586,8 +873,16 @@
       for (const ph of (b.def.phases || [])) { c.fillStyle = "#fff"; c.fillRect(x0 + bw * ph - 1.5, y0 + 16, 3, 24); }
       c.strokeStyle = "#150f1c"; c.lineWidth = 2.5; G.rr(c, x0, y0 + 18, bw, 20, 7); c.stroke();
       // poise
-      const pf = b.stun > 0 ? b.stun / 1.7 : clamp(b.poise / (b.def.poise || 40), 0, 1);
+      const pf = b.stun > 0 ? b.stun / b.stunMax : clamp(b.poise / b.poiseMax, 0, 1);
+      if (b.poiseLock > 0 && b.stun <= 0) { c.fillStyle = "#3a3450"; c.fillRect(x0, y0 + 44, bw * clamp(b.poiseLock / 3.5, 0, 1), 6); }
       c.fillStyle = "#1a1530"; c.fillRect(x0, y0 + 44, bw, 6); c.fillStyle = b.stun > 0 ? "#ffe17d" : "#c9a14a"; c.fillRect(x0, y0 + 44, bw * pf, 6);
+      // paciência (anti-spam): enche com golpes seguidos; cheia = agarrão
+      const hf = clamp(b.heat / heatMax(b), 0, 1);
+      if (hf > .05 || b.countering) {
+        c.fillStyle = "#1a1530"; c.fillRect(x0, y0 + 52, bw * .5, 5);
+        c.fillStyle = b.countering || hf > .75 ? (Math.floor(G.time * 12) % 2 ? "#ff2a3a" : "#fff") : "#ff6a4a"; c.fillRect(x0, y0 + 52, bw * .5 * (b.countering ? 1 : hf), 5);
+        c.font = "900 9px 'Trebuchet MS',sans-serif"; c.textAlign = "left"; c.fillStyle = "#ffb0a0"; c.fillText(hf > .75 || b.countering ? "PACIÊNCIA ESGOTANDO!" : "PACIÊNCIA", x0 + bw * .5 + 6, y0 + 57);
+      }
       c.restore();
     }
     // combo
@@ -677,6 +972,12 @@
       case "paint": { c.fillStyle = col; c.beginPath(); c.arc(0, 0, o.r, 0, TAU); c.fill(); c.strokeStyle = "#150f1c"; c.lineWidth = 2.5; c.stroke(); c.fillStyle = "rgba(255,255,255,.5)"; c.beginPath(); c.arc(-o.r * .3, -o.r * .3, o.r * .25, 0, TAU); c.fill(); break; }
       case "star": { c.rotate(o.rot); c.fillStyle = col; c.strokeStyle = "#150f1c"; c.lineWidth = 2.5; G.star(c, 0, 0, o.r * 1.5, o.r * .6); c.fill(); c.stroke(); break; }
       case "ruler": { c.rotate(o.rot); c.scale(.8, .8); G.drawProp(c, "ruler", 0); break; }
+      case "glyph": {
+        c.rotate(o.rot * .25); c.font = `900 ${Math.round(o.r * 1.9)}px Consolas,'Courier New',monospace`; c.textAlign = "center"; c.textBaseline = "middle";
+        c.shadowColor = col; c.shadowBlur = 10; c.lineWidth = 5; c.strokeStyle = "#0a0f1c"; c.lineJoin = "round"; c.strokeText(o.txt, 0, 0); c.fillStyle = col; c.fillText(o.txt, 0, 0); break; }
+      case "tire": { c.rotate(o.rot); c.fillStyle = "#1a1a1e"; c.beginPath(); c.arc(0, 0, o.r, 0, TAU); c.fill(); c.strokeStyle = "#4a4a52"; c.lineWidth = 4; c.beginPath(); c.arc(0, 0, o.r - 5, 0, TAU); c.stroke(); c.fillStyle = "#c9ccd4"; c.beginPath(); c.arc(0, 0, o.r * .38, 0, TAU); c.fill(); c.strokeStyle = "#150f1c"; c.lineWidth = 2; for (let i = 0; i < 5; i++) { const a = i * TAU / 5; c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(a) * o.r * .38, Math.sin(a) * o.r * .38); c.stroke(); } break; }
+      case "cone": { c.rotate(o.rot * .2); c.fillStyle = "#ff7a1a"; c.beginPath(); c.moveTo(0, -o.r * 1.3); c.lineTo(o.r * .8, o.r); c.lineTo(-o.r * .8, o.r); c.closePath(); c.fill(); c.strokeStyle = "#150f1c"; c.lineWidth = 2.5; c.stroke(); c.fillStyle = "#fff"; c.fillRect(-o.r * .45, -o.r * .1, o.r * .9, o.r * .3); c.fillStyle = "#3a3a3a"; c.fillRect(-o.r, o.r - 3, o.r * 2, 6); break; }
+      case "dust": { c.globalAlpha = .75; c.fillStyle = col; for (let i = 0; i < 4; i++) { c.beginPath(); c.arc(Math.cos(i * 1.7 + o.t * 2) * o.r * .5, Math.sin(i * 2.3 + o.t * 2) * o.r * .4, o.r * (.6 + (i % 2) * .25), 0, TAU); c.fill(); } break; }
       case "bolt": { c.rotate(Math.atan2(o.vy, o.vx)); c.globalCompositeOperation = "lighter"; c.fillStyle = col; c.fillRect(-26, -4, 52, 8); c.fillStyle = "#fff"; c.fillRect(-22, -1.5, 44, 3); break; }
       default: { c.fillStyle = col; c.beginPath(); c.arc(0, 0, o.r, 0, TAU); c.fill(); }
     }
@@ -704,14 +1005,7 @@
     // estrelas de stagger
     if (b.stun > 0) { c.save(); const hy = FLOOR - b.h - b.bh - 6; for (let i = 0; i < 4; i++) { const a = b.t * 5 + i * 1.57; c.fillStyle = "#ffe17d"; G.star(c, b.x + Math.cos(a) * 40, hy + Math.sin(a) * 9, 9, 4); c.fill(); } c.restore(); }
     // balão de fala
-    if (b.bubble) {
-      const u = b.bubble.t / b.bubble.max, a = Math.min(1, u * 5, (1 - u) * 8 + .2);
-      c.save(); c.globalAlpha = a; c.font = "800 15px 'Trebuchet MS',sans-serif"; const tw = c.measureText(b.bubble.s).width + 24;
-      const bx = clamp(b.x, tw / 2 + 8, W - tw / 2 - 8), by = Math.max(100, FLOOR - b.h - b.bh - 36);
-      c.fillStyle = "#fff"; G.rr(c, bx - tw / 2, by - 20, tw, 32, 12); c.fill(); c.strokeStyle = "#150f1c"; c.lineWidth = 3; c.stroke();
-      c.beginPath(); c.moveTo(b.x - 6, by + 11); c.lineTo(b.x, by + 22); c.lineTo(b.x + 6, by + 11); c.fillStyle = "#fff"; c.fill();
-      c.fillStyle = "#150f1c"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(b.bubble.s, bx, by - 3); c.restore();
-    }
+    if (b.bubble && b.vis !== false) drawBubble(c, b.x, FLOOR - b.h - b.bh - 36, b.bubble);
   }
 
   /* ================= LOOP DE LUTA ================= */
@@ -724,7 +1018,10 @@
   G.startFight = function (index, hpKeep) {
     const def = G.BOSSES[index];
     G.salon = index; G.arena = G.ARENAS[index]; G.arena.beltDir = 1;
-    G.clearThreats(); fx.clear(); G.friendly.length = 0;
+    G.clearThreats(); fx.clear(); G.friendly.length = 0; G.killMinions(false);
+    G.windT = 0; G.invertT = 0; G.grabPos = null; G.tut = null; G.cine = null; G.finale = null;
+    G.dmgMul = (1.25 + index * .025) * (def.dmgMul || 1);
+    G.room = null;
     G.resetPlayer(hpKeep ?? 100, 20);
     G.boss = G.makeBoss(def); G.boss.x = 700; G.boss.face = -1; G.boss.h = 700;
     if (def.setup) def.setup(G.boss);
@@ -738,10 +1035,71 @@
     // queda do chefe
     if (t < .9) { b.h = Math.max(0, 700 * (1 - G.ei(t / .9))); b.setPose("cast"); }
     else if (!b.landed) { b.landed = true; b.h = 0; fx.shake(20); fx.dust(b.x, FLOOR, 16, "#d8cfb8", 1.8); fx.ring(b.x, FLOOR, 160, "#fff", .4, 8); A.sfx("boom"); b.setPose("taunt"); }
-    if (t > .95 && !b.nameShown) { b.nameShown = true; G.banner(b.def.name.toUpperCase(), b.def.title, "#ffd34d", 2.1); A.sfx("roar"); b.say(b.def.intro, 2.2); }
-    if (t > 3.1 || (t > 1.6 && input.pressed("attack", 1))) {
+    if (t > .95 && !b.nameShown) { b.nameShown = true; G.banner(b.def.name.toUpperCase(), b.def.title, "#ffd34d", 2.1); A.sfx("roar"); G.cine = { kind: "intro", t: 0, txt: b.def.intro, who: b.def.name, col: b.def.color2 || "#ff4a5a" }; }
+    const C = G.cine;
+    if (C && C.kind === "intro") {
+      C.t += DT; const n = Math.floor(C.t * 34);
+      if (n >= C.txt.length && !C.slam) { C.slam = true; fx.shake(16); fx.flash(.35, C.col); A.sfx("boom"); b.setPose("slam", 14); fx.ring(b.x, FLOOR - 90, 200, C.col, .4, 8); }
+    }
+    const introLen = C && C.kind === "intro" ? .95 + C.txt.length / 34 + 1.25 : 3.1;
+    if (t > introLen || (t > 1.2 && input.pressed("skip", 1))) {
+      G.cine = null;
       b.intro = false; G.mode = "fight"; b.setPose("idle"); b.wt = .6; G.banner("LUTE!", "", "#fff", .9); A.sfx("ok");
     }
+  }
+
+  /* ---- cinemática curta de fim de luta ---- */
+  function koCine() {
+    const b = G.boss; G.koT += DT;
+    if (G.koT > .9 && !G.cine) { G.cine = { kind: "ko", t: 0, txt: (b.def.defeat || "..."), who: b.def.name, col: b.def.color2 || "#ffd34d" }; P.st = "free"; P.atk = null; }
+    const C = G.cine; if (!C || C.kind !== "ko") return;
+    C.t += DT; b.setPose("stagger", 6); b.faceP && b.faceP();
+    if (C.t > .2 && C.t < 1.7) { // Caio caminha até o chefe
+      const tx = clamp(b.x + (P.x < b.x ? -1 : 1) * 140, 60, W - 60), d = tx - P.x;
+      P.dir = sign(b.x - P.x) || 1; P.vx = Math.abs(d) > 6 ? sign(d) * 260 : 0; P.x += P.vx * DT;
+    } else P.vx = 0;
+    if (C.t > 2.0 && !C.stamp) { // CANETADA!
+      C.stamp = true; P.st = "attack"; P.stT = 0; P.atk = { kind: "a3", d: ATK.a3, t: 0, did: true, hit: true };
+      fx.flash(.6, "#fff"); fx.shake(18); fx.stop(6); A.sfx("boom"); fx.ring(b.x, FLOOR - 100, 160, C.col, .4, 9); fx.spark(b.x, FLOOR - 100, "#ffd34d", 26, 1.6);
+      b.kx = (b.x > P.x ? 1 : -1) * 6;
+    }
+    if (C.t > 2.4 && P.st === "attack") { P.st = "free"; P.atk = null; }
+    const skip = C.t > .6 && input.pressed("skip", 1);
+    if ((C.t > 3.7 || skip) && !G.koDone) { G.koDone = true; G.cine = null; P.st = "free"; P.atk = null; G.onBossDead && G.onBossDead(); }
+  }
+  function drawCine(c) {
+    const C = G.cine; if (!C) return;
+    const k = G.eo(Math.min(1, C.t * 3)), bar = 54 * k;
+    c.save();
+    c.fillStyle = "#000"; c.fillRect(0, 0, W, bar); c.fillRect(0, H - bar, W, bar);
+    const n = Math.min(C.txt.length, Math.floor(C.t * 34) - (C.kind === "ko" ? 4 : 0));
+    if (n > 0) {
+      const txt = C.txt.slice(0, n), slam = C.slam ? Math.max(0, 1 - (C.t - C.txt.length / 34) * 4) : 0;
+      c.textAlign = "center"; c.textBaseline = "middle"; c.lineJoin = "round";
+      const big = C.kind === "intro" ? 30 : 26;
+      c.font = `900 ${big}px 'Trebuchet MS',Impact,sans-serif`;
+      // quebra de linha
+      const words = txt.split(" "), lines = []; let cur = "";
+      for (const w of words) { const t2 = cur ? cur + " " + w : w; if (c.measureText(t2).width > W - 140 && cur) { lines.push(cur); cur = w; } else cur = t2; }
+      lines.push(cur);
+      const y0 = (C.kind === "intro" ? 372 : 392) - (lines.length - 1) * (big + 6) / 2;
+      c.save(); c.translate(W / 2, y0); c.scale(1 + slam * .25, 1 + slam * .25);
+      c.font = "900 13px 'Trebuchet MS',sans-serif"; c.fillStyle = C.col; c.lineWidth = 4; c.strokeStyle = "#000";
+      const tag = C.kind === "intro" ? C.who.toUpperCase() : C.who.toUpperCase() + " · ÚLTIMAS PALAVRAS";
+      c.strokeText(tag, 0, -big - 4); c.fillText(tag, 0, -big - 4);
+      c.font = `${C.kind === "ko" ? "italic " : ""}900 ${big}px 'Trebuchet MS',Impact,sans-serif`;
+      lines.forEach((l, i) => { const y = i * (big + 6); c.lineWidth = 8; c.strokeStyle = "#000"; c.strokeText(l, 0, y); c.fillStyle = C.kind === "intro" ? "#fff" : "#f4efe3"; c.fillText(l, 0, y); });
+      c.restore();
+    }
+    if (C.kind === "ko" && C.stamp) { // carimbo ASSINADO
+      const u = Math.min(1, (C.t - 2) * 5), b = G.boss;
+      c.save(); c.translate(clamp(b.x, 160, W - 160), FLOOR - 150); c.rotate(-.18); c.scale(2.2 - u * 1.2, 2.2 - u * 1.2); c.globalAlpha = u;
+      c.strokeStyle = "#e0303a"; c.lineWidth = 6; G.rr(c, -120, -34, 240, 68, 8); c.stroke();
+      c.font = "900 40px 'Trebuchet MS',Impact,sans-serif"; c.fillStyle = "#e0303a"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("ASSINADO!", 0, 2);
+      c.restore();
+    }
+    if (C.t > 1.2) { c.font = "800 11px 'Trebuchet MS',sans-serif"; c.fillStyle = "rgba(255,255,255,.55)"; c.textAlign = "right"; c.fillText((G.padOn ? "SHARE" : "ENTER") + " pula ▶", W - 16, H - bar / 2); }
+    c.restore();
   }
 
   G.fightStep = function () {
@@ -756,12 +1114,15 @@
     if (G.mode === "intro") updateIntro();
     if (G.mode === "fight") G.stats.time += DT;
     if (b) b.update();
+    if (G.windT > 0) { G.windT -= DT; if (Math.random() < .5) fx.line(G.windV > 0 ? rnd(0, W / 2) : rnd(W / 2, W), rnd(FLOOR - 200, FLOOR - 10), G.windV * .12, "rgba(230,220,190,.8)"); }
+    if (G.invertT > 0 && G.mode === "fight") G.invertT -= DT;
     updatePlayer();
     updateSpecials();
-    updateProjs(); updateHazs();
+    updateProjs(); updateHazs(); updateMinions();
+    if (G.tut) { tutUpdate(); if (input.pressed("skip", 2)) { input.consume("skip"); G.endTutorial(true); } }
     if (G.arena.update) G.arena.update(G.arena);
     if (G.mode === "dead") { G.deadT += DT; if (G.deadT > 1.5 && !G.deadDone) { G.deadDone = true; G.onLose && G.onLose(); } }
-    if (G.mode === "ko") { G.koT += DT; if (G.koT > 2.0 && !G.koDone) { G.koDone = true; G.onBossDead && G.onBossDead(); } }
+    if (G.mode === "ko") koCine();
     fx.update();
   };
 
@@ -770,14 +1131,17 @@
     c.save();
     // câmera
     const sh = fx.shakeA;
-    const zx = fx.zoom, cx = fx.zoomX, cy = fx.zoomY;
+    const zx = 1, cx = W / 2, cy = H / 2; // sem zoom de câmera
     c.translate(W / 2, H / 2); c.scale(zx, zx); c.translate(-(W / 2 + (cx - W / 2) * (zx - 1) / zx * 1), -(H / 2 + (cy - H / 2) * (zx - 1) / zx));
     if (sh > 0) c.translate((Math.random() - .5) * sh, (Math.random() - .5) * sh);
     G.drawArenaBack(c, A_, t, (P.x - W / 2) / (W / 2));
     if (A_.drawBack) A_.drawBack(c, t);
+    if (G.room) drawRoom(c, t);
     for (const h of G.hazs) if (h.fx === "hole" || h.fx === "puddle" || h.fx === "circle") drawHaz(c, h);
     fx.drawBack(c);
     if (b) drawBossFigure(c, b);
+    drawMinions(c);
+    if (b && b.def.drawFx) b.def.drawFx(c, b);
     if (P.rig) G.drawRig(c, P.rig);
     for (const h of G.hazs) if (!(h.fx === "hole" || h.fx === "puddle" || h.fx === "circle")) drawHaz(c, h);
     for (const o of G.projs) drawProj(c, o);
@@ -793,9 +1157,54 @@
     G.drawArenaFront(c, A_, t);
     if (fx.flashA > 0) { c.fillStyle = fx.flashC; c.globalAlpha = fx.flashA; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
     if (P.hp / P.maxHp < .3 && P.st !== "dead") { c.fillStyle = `rgba(255,0,30,${.08 + .06 * Math.sin(t * 6)})`; c.fillRect(0, 0, W, H); }
-    drawHUD(c);
+    if (G.room) drawRoomText(c, t);
+    if (G.invertT > 0) {
+      const a = Math.min(1, G.invertT);
+      const vg = c.createRadialGradient(W / 2, H / 2, 200, W / 2, H / 2, 600); vg.addColorStop(0, "rgba(120,40,200,0)"); vg.addColorStop(1, `rgba(120,40,200,${.55 * a})`); c.fillStyle = vg; c.fillRect(0, 0, W, H);
+      c.save(); c.globalAlpha = a; c.translate(W / 2, 112); c.rotate(Math.sin(t * 7) * .04); c.scale(-1, 1); c.font = "900 24px 'Trebuchet MS',sans-serif"; c.textAlign = "center"; c.lineWidth = 5; c.strokeStyle = "#150f1c"; c.strokeText("CONTROLES INVERTIDOS " + G.invertT.toFixed(1), 0, 0); c.fillStyle = "#e0b0ff"; c.fillText("CONTROLES INVERTIDOS " + G.invertT.toFixed(1), 0, 0); c.restore();
+    }
+    if (P.st === "grabbed") {
+      c.save(); c.textAlign = "center"; c.font = "900 30px 'Trebuchet MS',Impact,sans-serif"; c.lineWidth = 6; c.strokeStyle = "#150f1c"; const s = 1 + .08 * Math.sin(t * 30);
+      c.translate(W / 2, 170); c.scale(s, s); c.strokeText("APERTE TUDO PRA ESCAPAR!", 0, 0); c.fillStyle = "#ffe17d"; c.fillText("APERTE TUDO PRA ESCAPAR!", 0, 0); c.restore();
+    }
+    if (!G.cine) drawHUD(c);
+    if (G.tut) drawTut(c);
+    drawCine(c);
     drawBanner(c);
   };
+
+  /* ---- Sala de Atendimento (especial da Andreia): sala branca acolchoada ---- */
+  function drawRoom(c, t) {
+    const R = G.room; R.fade = Math.min(1, (R.fade || 0) + 1 / 25);
+    const a = Math.min(R.fade, clamp(R.t / .6, 0, 1));
+    c.save(); c.globalAlpha = a;
+    const g = c.createLinearGradient(0, 0, 0, FLOOR); g.addColorStop(0, "#ffffff"); g.addColorStop(1, "#ececf3"); c.fillStyle = g; c.fillRect(0, 0, W, FLOOR + 2);
+    c.strokeStyle = "rgba(160,160,190,.3)"; c.lineWidth = 2;
+    for (let x = R.x0; x < R.x1 - 10; x += 52) for (let y = 16; y < FLOOR - 30; y += 52) { G.rr(c, x + 5, y + 5, 42, 42, 12); c.stroke(); }
+    c.fillStyle = "#e2e2ea"; c.fillRect(0, FLOOR, W, H - FLOOR); c.fillStyle = "#fff"; c.fillRect(0, FLOOR, W, 4);
+    // divã e relógio
+    const dx = (R.x0 + R.x1) / 2;
+    c.fillStyle = "#7a4ab8"; G.rr(c, dx - 95, FLOOR - 46, 190, 34, 10); c.fill(); G.rr(c, dx + 50, FLOOR - 84, 46, 50, 12); c.fill();
+    c.fillStyle = "#5a2f8a"; c.fillRect(dx - 85, FLOOR - 14, 10, 14); c.fillRect(dx + 75, FLOOR - 14, 10, 14);
+    c.fillStyle = "#fff"; c.strokeStyle = "#9a9ab0"; c.lineWidth = 4; c.beginPath(); c.arc(dx, 60, 26, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.strokeStyle = "#3a3a4a"; c.lineWidth = 3; c.beginPath(); c.moveTo(dx, 60); c.lineTo(dx + Math.cos(t * 2 - 1.57) * 18, 60 + Math.sin(t * 2 - 1.57) * 18); c.moveTo(dx, 60); c.lineTo(dx + Math.cos(t / 6) * 12, 60 + Math.sin(t / 6) * 12); c.stroke();
+    // paredes que te prendem
+    c.fillStyle = "#cfcfdc"; c.fillRect(0, 0, R.x0, H); c.fillRect(R.x1, 0, W - R.x1, H);
+    for (const [x, d] of [[R.x0, 1], [R.x1, -1]]) { const wg = c.createLinearGradient(x, 0, x + d * 26, 0); wg.addColorStop(0, "#a8a8bc"); wg.addColorStop(1, "rgba(168,168,188,0)"); c.fillStyle = wg; c.fillRect(Math.min(x, x + d * 26), 0, 26, H); c.fillStyle = "#8a8aa0"; c.fillRect(x - 3, 0, 6, H); }
+    c.restore();
+  }
+  function drawRoomText(c, t) {
+    const R = G.room, a = clamp(R.t / .6, 0, 1);
+    c.save(); c.globalAlpha = a; c.textAlign = "center"; c.textBaseline = "middle";
+    c.font = "900 15px 'Trebuchet MS',sans-serif"; c.fillStyle = "#5a2f8a"; c.fillText("SALA DE ATENDIMENTO · " + Math.ceil(R.t) + "s", W / 2, 100);
+    if (R.q) {
+      const u = clamp(R.qT / 3, 0, 1), s = 1 + .04 * Math.sin(t * 5);
+      c.globalAlpha = a * Math.min(1, (1 - u) * 6 + .3); c.translate(W / 2, 134); c.scale(s, s);
+      c.font = "italic 900 24px 'Trebuchet MS',sans-serif"; c.lineWidth = 6; c.strokeStyle = "#fff"; c.lineJoin = "round";
+      c.strokeText("“" + R.q + "”", 0, 0); c.fillStyle = "#6a3a9a"; c.fillText("“" + R.q + "”", 0, 0);
+    }
+    c.restore();
+  }
 
   function drawDarkness(c) {
     const A_ = G.arena, b = G.boss;

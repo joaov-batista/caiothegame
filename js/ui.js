@@ -13,8 +13,8 @@
   let save = { cleared: [], best: {} };
   try { save = Object.assign(save, JSON.parse(localStorage.getItem("uc_save") || "{}")); } catch (_) { }
   const persist = () => { try { localStorage.setItem("uc_save", JSON.stringify(save)); } catch (_) { } };
-  const unlocked = () => Math.min(14, (save.cleared.length ? Math.max(...save.cleared) + 1 : 0));
-  const nextSalon = () => { for (let i = 0; i < 15; i++) if (!save.cleared.includes(i)) return i; return 14; };
+  const unlocked = () => Math.min(G.BOSSES.length - 1, (save.cleared.length ? Math.max(...save.cleared) + 1 : 0));
+  const nextSalon = () => { const n = G.BOSSES.length; for (let i = 0; i < n; i++) if (!save.cleared.includes(i)) return i; return n - 1; };
 
   /* ---------- escala do palco ---------- */
   let k = 1;
@@ -101,7 +101,12 @@
     const boss = { x: 810 - px * 8, y: gy - (def.fly ? 50 + Math.sin(t * 2) * 8 : 0), dir: -1, s: def.s * 1.0, style: def.style, head: G.img[def.face], t, phase: 0, moving: 0, lean: lobbyPose.lean, crouch: lobbyPose.crouch, armF: lobbyPose.armF, armB: lobbyPose.armB, prop: { kind: def.prop, ang: lobbyPose.propAng, scale: def.propScale || 1 }, capeDrag: .15 };
     // brilho atrás
     c.globalCompositeOperation = "lighter"; for (const [x, col] of [[hero.x, "rgba(120,170,255,.25)"], [boss.x, def.color2 ? def.color2.replace("#", "") && hexA(def.color2, .25) : "rgba(255,80,80,.25)"]]) { const rg2 = c.createRadialGradient(x, gy - 110, 10, x, gy - 110, 190); rg2.addColorStop(0, col); rg2.addColorStop(1, "rgba(0,0,0,0)"); c.fillStyle = rg2; c.fillRect(x - 190, gy - 300, 380, 380); } c.globalCompositeOperation = "source-over";
-    G.drawRig(c, hero); G.drawRig(c, boss);
+    G.drawRig(c, hero);
+    if (def.ghost) { // Thiago do TI: só um terminal (ele é PJ, nunca está lá)
+      c.save(); c.translate(boss.x, gy - 90); c.fillStyle = "#0c1410"; G.rr(c, -70, -60, 140, 100, 10); c.fill(); c.strokeStyle = "#4aff8a"; c.lineWidth = 3; c.stroke();
+      c.font = "700 12px monospace"; c.fillStyle = "#4aff8a"; c.textAlign = "center"; c.fillText("thiago@ti-pj", 0, -32); c.fillText("STATUS: AUSENTE", 0, -12); c.fillText(Math.sin(t * 6) > 0 ? "_" : " ", 0, 10);
+      c.fillStyle = "#2a3a30"; c.fillRect(-12, 40, 24, 24); c.fillRect(-36, 62, 72, 8); c.restore();
+    } else G.drawRig(c, boss);
     // faíscas de confronto
     if (Math.random() < .4) fx.spark(480 + rnd(-20, 20), gy - 120 + rnd(-30, 30), "#ffe17d", 1, .5);
     fx.update(); fx.draw(c);
@@ -116,8 +121,8 @@
 
   function refreshLobby() {
     const n = save.cleared.length, nx = nextSalon(), def = G.BOSSES[nx];
-    $("lobbyInfo").innerHTML = `<b>${n >= 15 ? "CAMPANHA COMPLETA" : "PRÓXIMO SALÃO " + String(nx + 1).padStart(2, "0")}</b><span>${def.name}</span><small>${G.ARENAS[nx].name} · ${n}/15 salões vencidos</small>`;
-    $("bPlayTxt").textContent = n === 0 ? "JOGAR" : n >= 15 ? "JOGAR DE NOVO" : "CONTINUAR";
+    $("lobbyInfo").innerHTML = `<b>${n >= G.BOSSES.length ? "CAMPANHA COMPLETA" : "PRÓXIMO SALÃO " + String(nx + 1).padStart(2, "0")}</b><span>${def.name}</span><small>${G.ARENAS[nx].name} · ${n}/${G.BOSSES.length} salões vencidos</small>`;
+    $("bPlayTxt").textContent = n === 0 ? "JOGAR" : n >= G.BOSSES.length ? "JOGAR DE NOVO" : "CONTINUAR";
     $("bSound").textContent = A.on ? "♫" : "×";
   }
   function buildGrid() {
@@ -128,26 +133,31 @@
       d.className = "card" + (i > un ? " lock" : "") + (i === nx && i <= un ? " next" : "");
       d.style.background = `linear-gradient(160deg, ${hexA(b.color, 1)}, ${ar.pal[0]})`;
       const best = save.best[i];
-      d.innerHTML = `<span class="no">${String(i + 1).padStart(2, "0")}</span>${best ? `<span class="rk">${best.rank}</span>` : ""}<img src="assets/${b.face}.webp" alt=""><div class="nm">${b.name}</div><div class="ar">${ar.name}</div>`;
+      d.innerHTML = `<span class="no">${String(i + 1).padStart(2, "0")}</span>${best ? `<span class="rk">${best.rank}</span>` : ""}<img src="${b.card || "assets/" + b.face + ".webp"}" alt=""><div class="nm">${b.name}</div><div class="ar">${ar.name}</div>`;
       if (i <= un) d.onclick = () => { A.sfx("ok"); startFight(i, i === 0 ? 100 : Math.max(60, Math.min(100, 70))); };
       grid.appendChild(d);
     });
-    $("selProg").textContent = `★ ${save.cleared.length} / 15`;
+    $("selProg").textContent = `★ ${save.cleared.length} / ${G.BOSSES.length}`;
   }
 
   /* ---------- fluxo ---------- */
   function toLobby() {
-    state = "lobby"; G.mode = "idle"; show("sLobby"); refreshLobby(); $("touch").classList.add("hidden"); lobbyPose = null;
+    state = "lobby"; G.mode = "idle"; G.tut = null; show("sLobby"); refreshLobby(); $("touch").classList.add("hidden"); $("bSkipTut").classList.add("hidden"); lobbyPose = null;
     A.init(); A.music("lobby", { bpm: 84, root: 130.8, scale: "major", prog: [0, 5, 3, 4], arp: [0, 2, 4, 2, 7, 4, 2, 4], mel: [4, -1, -1, -1, 2, -1, -1, -1, 0, -1, -1, -1, 2, -1, 4, -1, 7, -1, -1, -1, 4, -1, 2, -1, 4, -1, -1, -1, -1, -1, -1, -1], lead: "triangle", drums: false, bassWave: "triangle" });
     fx.clear();
   }
-  function startFight(i, hp) {
+  function startFight(i, hp, tutorial) {
     A.init(); entryHp = hp ?? 100; G.entryIndex = i;
     state = "fight"; show();
+    G.isTouch = isTouch;
     G.startFight(i, entryHp);
+    if (tutorial) G.startTutorial();
+    $("bSkipTut").classList.toggle("hidden", !tutorial);
     if (isTouch) $("touch").classList.remove("hidden");
     G.input.clear();
   }
+  G.onTutorialEnd = () => { save.tutDone = true; persist(); $("bSkipTut").classList.add("hidden"); };
+  $("bSkipTut").addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); G.endTutorial(true); });
   G.onBossDead = function () {
     const i = G.salon, def = G.BOSSES[i];
     const st = G.stats, tm = st.time, dmg = G.P.dmgTaken;
@@ -161,7 +171,7 @@
     persist();
     A.sfx("win"); A.stop();
     const nextHp = Math.min(100, G.P.hp + 40);
-    const ended = i >= 14;
+    const ended = i >= G.BOSSES.length - 1;
     $("touch").classList.add("hidden");
     const mm = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
     const stats = `<div><b>${mm(tm)}</b><span>TEMPO</span></div><div><b>${Math.round(dmg)}</b><span>DANO TOMADO</span></div><div><b>${st.hits}</b><span>GOLPES</span></div><div><b>${st.maxCombo || 0}</b><span>MAIOR COMBO</span></div>`;
@@ -173,7 +183,7 @@
     }
     $("rTitle").textContent = def.name + " caiu!"; $("rRank").textContent = rank; $("rStats").innerHTML = stats;
     $("rKicker").textContent = "SALÃO " + String(i + 1).padStart(2, "0") + " CONCLUÍDO";
-    $("rNext").classList.remove("hidden"); $("rNext").textContent = i === 13 ? "ENFRENTAR O GRINCH ▶" : "PRÓXIMO SALÃO ▶";
+    $("rNext").classList.remove("hidden"); $("rNext").textContent = i === 13 ? "ENFRENTAR O GRINCH ▶" : i === 14 ? "FASE EXTRA: SALVAR O DRIVEBOX ▶" : "PRÓXIMO SALÃO ▶";
     $("rNext").onclick = () => { A.sfx("ok"); if (i === 13) transformToGrinch(nextHp); else startFight(i + 1, nextHp); };
     $("rRetry").onclick = () => { A.sfx("ui"); startFight(i, entryHp); };
     show("sResult"); state = "result";
@@ -197,7 +207,8 @@
   function resume() { state = "fight"; show(); G.input.clear(); }
 
   /* ---------- botões ---------- */
-  $("bPlay").onclick = () => { A.init(); A.sfx("ok"); const n = save.cleared.length; if (n >= 15) startFight(0, 100); else startFight(nextSalon(), n === 0 ? 100 : 100); };
+  $("bPlay").onclick = () => { A.init(); A.sfx("ok"); const n = save.cleared.length; if (n >= G.BOSSES.length) startFight(0, 100); else if (n === 0 && !save.tutDone) startFight(0, 100, true); else startFight(nextSalon(), 100); };
+  $("bTut").onclick = () => { A.init(); A.sfx("ok"); startFight(0, 100, true); };
   $("bSelect").onclick = () => { A.init(); A.sfx("ui"); buildGrid(); state = "select"; show("sSelect"); };
   $("bHelp").onclick = () => { A.init(); A.sfx("ui"); show("sHelp"); state = "help"; };
   $("helpBack").onclick = () => { A.sfx("ui"); toLobby(); };
@@ -207,12 +218,23 @@
   $("pResume").onclick = () => { A.sfx("ui"); resume(); };
   $("pRetry").onclick = () => { A.sfx("ui"); startFight(G.salon, entryHp); };
   $("pLobby").onclick = () => { A.sfx("ui"); toLobby(); };
+  /* ---------- esquema de controle ---------- */
+  const CTRL_NOMES = { classic: "CLÁSSICO (A/D · J K L)", mouse: "WASD + SHIFT + Q + MOUSE" };
+  function refreshCtrl() {
+    const t = "CONTROLES: " + CTRL_NOMES[G.scheme] + (G.padOn ? " · " + G.padName + " ✔" : "");
+    $("bCtrl").innerHTML = t + " <i>🎮</i>"; $("pCtrl").textContent = t;
+  }
+  function cycleCtrl() { G.setScheme(G.scheme === "classic" ? "mouse" : "classic"); save.controls = G.scheme; persist(); refreshCtrl(); A.sfx("ui"); toast("Controles: " + CTRL_NOMES[G.scheme] + (G.scheme === "mouse" ? " — clique = atacar · botão direito/SHIFT = esquivar · Q = especial" : "")); }
+  G.setScheme(save.controls || "classic"); refreshCtrl();
+  $("bCtrl").onclick = cycleCtrl; $("pCtrl").onclick = cycleCtrl;
+  G.onPad = name => { refreshCtrl(); toast(name + " conectado! ✕ pula · □ ataca · ○ esquiva · △ especial · OPTIONS pausa"); };
   $("pSound").onclick = () => { A.toggle(); $("pSound").textContent = "SOM: " + (A.on ? "LIGADO" : "DESLIGADO"); };
   $("rLobby").onclick = () => { A.sfx("ui"); toLobby(); };
   $("eLobby").onclick = () => { A.sfx("ui"); toLobby(); };
   $("tPause").addEventListener("pointerdown", e => { e.preventDefault(); G.onPause(); });
   let isTouch = "ontouchstart" in window || (window.matchMedia && matchMedia("(pointer:coarse)").matches);
   G.bindTouch();
+  G.bindJoystick($("jZone"), $("jBase"), $("jKnob"));
   window.addEventListener("pointerdown", e => { if (e.pointerType === "touch" && !isTouch) { isTouch = true; if (state === "fight") $("touch").classList.remove("hidden"); } }, true);
   if (/[?&]touch=1/.test(location.search)) isTouch = true;
 
@@ -254,7 +276,7 @@
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("service-worker.js").catch(() => { });
     // debug: ?salao=N inicia direto
     const q = new URLSearchParams(location.search).get("salao");
-    if (q !== null) { startFight(clamp(parseInt(q) || 0, 0, 14), 100); }
+    if (q !== null) { startFight(clamp(parseInt(q) || 0, 0, G.BOSSES.length - 1), 100); }
   });
   // som precisa de gesto
   window.addEventListener("pointerdown", () => A.init(), { once: true });

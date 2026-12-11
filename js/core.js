@@ -16,14 +16,37 @@
   G.overlap = (a, b) => a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1];
 
   /* ---------------- INPUT ---------------- */
-  const BIND = {
-    left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"],
-    jump: ["ArrowUp", "KeyW", "Space"], down: ["ArrowDown", "KeyS"],
-    attack: ["KeyJ", "KeyX", "KeyZ"], dash: ["KeyK", "KeyC", "ShiftLeft", "ShiftRight"],
-    special: ["KeyL", "KeyV"], pause: ["Escape", "KeyP"]
+  /* esquemas de controle: "classic" (A/D · W · J K L) ou "mouse" (WASD · SHIFT · Q · mouse) */
+  const SCHEMES = {
+    classic: {
+      left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"],
+      jump: ["ArrowUp", "KeyW", "Space"], down: ["ArrowDown", "KeyS"],
+      attack: ["KeyJ", "KeyX", "KeyZ"], dash: ["KeyK", "KeyC", "ShiftLeft", "ShiftRight"],
+      special: ["KeyL", "KeyV"], pause: ["Escape", "KeyP"], skip: ["Enter", "NumpadEnter"]
+    },
+    mouse: {
+      left: ["KeyA", "ArrowLeft"], right: ["KeyD", "ArrowRight"],
+      jump: ["KeyW", "Space", "ArrowUp"], down: ["KeyS", "ArrowDown"],
+      attack: ["KeyF"], dash: ["ShiftLeft", "ShiftRight"],
+      special: ["KeyQ", "KeyE"], pause: ["Escape", "KeyP"], skip: ["Enter", "NumpadEnter"]
+    }
   };
-  const codeToAct = {};
-  for (const a in BIND) for (const c of BIND[a]) codeToAct[c] = a;
+  /** rótulos mostrados no tutorial/ajuda, por esquema */
+  G.KEYS = {
+    classic: { move: "A / D", jump: "W", atk: "J", dash: "K", sp: "L", down: "S" },
+    mouse: { move: "A / D", jump: "W / ESPAÇO", atk: "CLIQUE", dash: "SHIFT", sp: "Q", down: "S" },
+    pad: { move: "ANALÓGICO", jump: "✕ / A", atk: "□ / X", dash: "○ / B", sp: "△ / Y", down: "↓" }
+  };
+  let codeToAct = {};
+  G.scheme = "classic";
+  G.setScheme = function (name) {
+    G.scheme = SCHEMES[name] ? name : "classic";
+    codeToAct = {}; const B = SCHEMES[G.scheme];
+    for (const a in B) for (const c of B[a]) codeToAct[c] = a;
+    if (G.input) G.input.clear();
+  };
+  /** rótulo do comando atual (controle tem prioridade se estiver conectado) */
+  G.key = k => (G.padOn ? G.KEYS.pad : G.KEYS[G.scheme])[k];
   const held = {}, pressedAt = {}, srcs = {};
   let frame = 0;
   function setAct(a, src, v) {
@@ -52,6 +75,16 @@
   });
   window.addEventListener("keyup", e => { const a = codeToAct[e.code]; if (a) setAct(a, "k" + e.code, false); });
   window.addEventListener("blur", () => G.input.clear());
+  G.setScheme("classic");
+  // mouse (esquema WASD + mouse): esquerdo = atacar, direito = esquivar
+  window.addEventListener("mousedown", e => {
+    if (G.scheme !== "mouse" || !e.target || e.target.tagName !== "CANVAS") return;
+    if (e.button === 0) setAct("attack", "m0", true); else if (e.button === 2) setAct("dash", "m2", true); else if (e.button === 1) setAct("special", "m1", true);
+    e.preventDefault();
+  });
+  window.addEventListener("mouseup", e => { if (e.button === 0) setAct("attack", "m0", false); else if (e.button === 2) setAct("dash", "m2", false); else if (e.button === 1) setAct("special", "m1", false); });
+  window.addEventListener("contextmenu", e => { if (G.scheme === "mouse" && e.target && e.target.tagName === "CANVAS") e.preventDefault(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) G.input.clear(); });
 
   // toque
   function bindTouch() {
@@ -68,17 +101,51 @@
   }
   G.bindTouch = bindTouch;
 
+  // joystick virtual (metade esquerda da tela): aparece onde o dedo encosta
+  function bindJoystick(zone, base, knob) {
+    let id = null, ox = 0, oy = 0;
+    const R = 56;
+    const rest = () => { base.classList.remove("on"); base.style.left = ""; base.style.top = ""; knob.style.transform = ""; };
+    const apply = (nx, ny) => {
+      setAct("left", "joy", nx < -.32); setAct("right", "joy", nx > .32);
+      setAct("down", "joy", ny > .58 && Math.abs(nx) < .8);
+      setAct("jump", "joy", ny < -.62);
+    };
+    const move = e => {
+      let dx = e.clientX - ox, dy = e.clientY - oy;
+      const d = Math.hypot(dx, dy);
+      if (d > R) { // a base segue o dedo se ele passar do limite
+        const k = (d - R) / d; ox += dx * k; oy += dy * k; base.style.left = ox + "px"; base.style.top = oy + "px";
+        dx = e.clientX - ox; dy = e.clientY - oy;
+      }
+      knob.style.transform = `translate(${dx}px,${dy}px)`;
+      apply(dx / R, dy / R);
+    };
+    zone.addEventListener("pointerdown", e => {
+      e.preventDefault(); if (id !== null) return;
+      id = e.pointerId; try { zone.setPointerCapture(id); } catch (_) { }
+      ox = e.clientX; oy = e.clientY; base.style.left = ox + "px"; base.style.top = oy + "px"; base.classList.add("on");
+      move(e); if (G.audio.ctx == null) G.audio.init();
+    });
+    zone.addEventListener("pointermove", e => { if (e.pointerId === id) { e.preventDefault(); move(e); } });
+    const up = e => { if (e.pointerId !== id) return; id = null; apply(0, 0); rest(); };
+    zone.addEventListener("pointerup", up); zone.addEventListener("pointercancel", up); zone.addEventListener("lostpointercapture", up);
+    zone.addEventListener("contextmenu", e => e.preventDefault());
+  }
+  G.bindJoystick = bindJoystick;
+
   // gamepad
   let padPrev = {};
   function pollPad() {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const p = pads && [...pads].find(x => x && x.connected);
-    if (!p) return;
+    if (!p) { G.padOn = false; return; }
+    if (!G.padOn) { G.padOn = true; G.padName = /054c|dualshock|dualsense|wireless controller|playstation/i.test(p.id) ? "DUALSHOCK" : "CONTROLE"; G.onPad && G.onPad(G.padName); }
     const b = i => p.buttons[i] && p.buttons[i].pressed;
     const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
     const m = {
       left: ax < -.4 || b(14), right: ax > .4 || b(15), down: ay > .6 || b(13),
-      jump: b(0) || b(12) || ay < -.7, attack: b(2) || b(5), dash: b(1) || b(7) || b(4), special: b(3) || b(6)
+      jump: b(0) || b(12) || ay < -.7, attack: b(2) || b(5), dash: b(1) || b(7) || b(4), special: b(3) || b(6), skip: b(8)
     };
     for (const a in m) if (m[a] !== !!padPrev[a]) setAct(a, "pad", m[a]);
     padPrev = m;
@@ -156,7 +223,21 @@
     win: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => tone("triangle", f, f, .35, .18, i * .1)); },
     lose: () => { [392, 330, 262, 196].forEach((f, i) => tone("triangle", f, f * .97, .4, .2, i * .18)); },
     stagger: () => { tone("square", 700, 200, .2, .15); noise(.2, .3, 2000, 1, "highpass"); },
-    tick: () => tone("square", 1100, 1100, .03, .05)
+    tick: () => tone("square", 1100, 1100, .03, .05),
+    parry: () => { tone("triangle", 1800, 2400, .12, .2); tone("square", 900, 1200, .08, .1); noise(.15, .35, 7000, 2, "highpass"); tone("sine", 2400, 2400, .5, .08, .05); },
+    grab: () => { tone("square", 180, 90, .2, .2); noise(.15, .35, 900, 1, "lowpass"); },
+    throw: () => { noise(.4, .35, 400, .8, "bandpass", 0, 3000); tone("sawtooth", 500, 90, .4, .14); },
+    glitch: () => { for (let i = 0; i < 6; i++) tone("square", 200 + Math.random() * 1600, 100 + Math.random() * 900, .05, .07, i * .045); },
+    sneezeIn: () => { noise(.5, .12, 1800, 2, "bandpass", 0, 3500); },
+    sneeze: () => { noise(.45, .7, 2600, .6, "bandpass", 0, 500); tone("sawtooth", 700, 160, .25, .2); noise(.6, .3, 300, 1, "lowpass"); },
+    claude: () => { [523, 784, 1047, 1568].forEach((f, i) => tone("sine", f, f, .4, .12, i * .07)); tone("triangle", 1568, 2093, .5, .06, .3); },
+    token: () => tone("square", 900 + Math.random() * 600, 1400, .05, .05),
+    kart: () => { tone("sawtooth", 70, 140, .5, .18); tone("square", 90, 190, .5, .07); noise(.5, .15, 600, 1, "bandpass", 0, 1400); },
+    horn: () => { tone("square", 440, 440, .18, .12); tone("square", 554, 554, .18, .1); },
+    ghost: () => { tone("sine", 300, 600, .5, .1); tone("sine", 600, 280, .7, .08, .3); },
+    math: () => { tone("triangle", 880, 880, .06, .1); tone("triangle", 1320, 1320, .06, .1, .07); tone("triangle", 1760, 1760, .1, .1, .14); },
+    wrong: () => { tone("square", 220, 200, .35, .16); tone("square", 233, 210, .35, .12); },
+    right: () => { [660, 880, 1320].forEach((f, i) => tone("triangle", f, f, .16, .16, i * .07)); }
   };
   A.sfx = (n) => { try { SFX[n] && SFX[n](); } catch (_) { } };
 

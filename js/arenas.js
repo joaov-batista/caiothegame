@@ -117,6 +117,74 @@
       }
       for (let i = 0; i < 3; i++) { const x = 130 + i * 340 - px * 12; c.fillStyle = "#d8d2c4"; c.fillRect(x - 24, FLOOR - 74, 48, 74); c.fillStyle = "#f0ebe0"; c.fillRect(x - 30, FLOOR - 80, 60, 8); }
     },
+    ti(c, t, px, A) { // Sala dos Servidores do Tião
+      // chuva de código ao fundo
+      c.font = "700 13px monospace"; c.textAlign = "center";
+      for (let i = 0; i < 40; i++) {
+        const x = (i * 24.5 - px * 10 + W) % W, sp = 40 + (i * 37 % 60), y0 = (t * sp + i * 97) % (FLOOR + 200) - 200;
+        for (let k = 0; k < 8; k++) { c.fillStyle = k === 7 ? "rgba(190,255,200,.7)" : `rgba(60,255,120,${.04 + k * .03})`; c.fillText("01{}<>;$#"[(i * 7 + k + Math.floor(t * 4)) % 9], x, y0 + k * 16); }
+      }
+      // racks de servidores
+      for (let r = 0; r < 6; r++) {
+        const x = 30 + r * 160 - px * 18, y = FLOOR - 330;
+        c.fillStyle = "#0c1418"; c.fillRect(x, y, 110, 330); c.strokeStyle = "#2a4a52"; c.lineWidth = 3; c.strokeRect(x, y, 110, 330);
+        for (let u = 0; u < 13; u++) {
+          const yy = y + 10 + u * 24; c.fillStyle = "#16242a"; c.fillRect(x + 8, yy, 94, 18);
+          for (let l = 0; l < 4; l++) { const on = Math.sin(t * (3 + l + r) + u * 1.7 + l * 2.3) > 0; c.fillStyle = on ? (l === 3 && (u + r) % 5 === 0 ? "#ff4a4a" : "#4aff8a") : "#1e3a2a"; c.fillRect(x + 70 + l * 7, yy + 7, 4, 4); }
+          c.fillStyle = "#24363e"; c.fillRect(x + 12, yy + 5, 40, 8);
+        }
+      }
+      // cabos pendurados
+      c.strokeStyle = "#1a2a30"; c.lineWidth = 6;
+      for (let i = 0; i < 8; i++) { const x = i * 130 + 40 - px * 12; c.beginPath(); c.moveTo(x, 0); c.quadraticCurveTo(x + 60, 70 + (i % 3) * 20, x + 125, 0); c.stroke(); }
+      // servidor central (o "corpo" do Thiago — ele mesmo nunca aparece)
+      { const x = W / 2 - px * 6, y = FLOOR - 250, br = G.finale && G.finale.broken;
+        c.fillStyle = "#081008"; c.fillRect(x - 70, y, 140, 250); c.strokeStyle = br ? "#ff4a4a" : "#4aff8a"; c.lineWidth = 3; c.strokeRect(x - 70, y, 140, 250);
+        for (let u = 0; u < 9; u++) { c.fillStyle = "#0f2016"; c.fillRect(x - 58, y + 14 + u * 25, 116, 18); c.fillStyle = br ? (Math.random() < .3 ? "#ff4a4a" : "#300") : (Math.sin(t * 6 + u) > 0 ? "#4aff8a" : "#174a2a"); c.fillRect(x + 40, y + 20 + u * 25, 8, 6); }
+        c.font = "900 11px monospace"; c.fillStyle = br ? "#ff4a4a" : "#4aff8a"; c.textAlign = "center"; c.fillText(br ? "OFFLINE" : "SRV-THIAGO (PJ)", x, y - 8);
+        if (br) { c.strokeStyle = "#ffdddd"; c.lineWidth = 2; c.beginPath(); c.moveTo(x - 50, y + 30); c.lineTo(x - 10, y + 90); c.lineTo(x - 30, y + 140); c.lineTo(x + 20, y + 200); c.stroke(); if (Math.random() < .3) G.fx.parts.push({ k: "blob", x: x + rnd(-40, 40), y: y + rnd(0, 40), vx: rnd(-10, 10), vy: -60, life: 1, max: 1, r: 14, col: "rgba(60,60,60,.5)" }); }
+      }
+      // logo DRIVEBOX
+      c.save(); c.translate(W / 2 - px * 6, 54); c.fillStyle = "rgba(0,0,0,.55)"; G.rr(c, -120, -24, 240, 48, 10); c.fill();
+      c.strokeStyle = "#4aff8a"; c.lineWidth = 2; G.rr(c, -120, -24, 240, 48, 10); c.stroke();
+      c.font = "900 24px 'Trebuchet MS',sans-serif"; c.fillStyle = "#4aff8a"; c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillText((G.finale && G.finale.sky) ? "SKYBOX ▒▒▒" : "▣ DRIVEBOX", 0, 1); c.restore();
+      c.textBaseline = "alphabetic";
+    },
+    rh(c, t, px, A) { // Sala do RH: escritório branco
+      // faixa de rodapé e divisórias
+      c.fillStyle = "#e9edf2"; c.fillRect(0, FLOOR - 120, W, 120); c.fillStyle = "#cfd6de"; c.fillRect(0, FLOOR - 124, W, 4);
+      // janelas com persianas
+      for (let i = 0; i < 3; i++) {
+        const x = 70 + i * 320 - px * 18, y = 46, w = 200, hh = 150;
+        c.fillStyle = "#c9d3dd"; rr(c, x - 6, y - 6, w + 12, hh + 12, 4); c.fill();
+        c.fillStyle = vg(c, y, y + hh, "#bfe3ff", "#eaf6ff"); c.fillRect(x, y, w, hh);
+        for (let k = 0; k < 4; k++) { const bx = x + 20 + k * 48, bh = 30 + h(i * 7 + k) * 60; c.fillStyle = "rgba(150,175,200,.55)"; c.fillRect(bx, y + hh - bh, 34, bh); }
+        c.fillStyle = "rgba(255,255,255,.85)"; for (let k = 0; k < 10; k++) c.fillRect(x, y + 6 + k * 13, w, 6 + Math.sin(t * .8) * .5);
+        c.fillStyle = "#aab6c2"; c.fillRect(x + w / 2 - 2, y, 4, hh);
+      }
+      // quadro: avaliação de desempenho
+      const qx = 640 - px * 10; c.fillStyle = "#fff"; rr(c, qx, 220, 150, 100, 4); c.fill(); c.strokeStyle = "#9aa6b2"; c.lineWidth = 3; c.stroke();
+      c.fillStyle = "#3a4656"; c.font = "800 11px 'Trebuchet MS',sans-serif"; c.textAlign = "center"; c.fillText("AVALIAÇÃO DE DESEMPENHO", qx + 75, 238);
+      [.8, .55, .3, .12].forEach((v, k) => { c.fillStyle = ["#3cc47c", "#f2c93c", "#ff9d4b", "#e84b65"][k]; c.fillRect(qx + 20 + k * 30, 310 - v * 60, 20, v * 60); });
+      // plaquinha
+      const px2 = 260 - px * 10; c.fillStyle = "#3a6ac8"; rr(c, px2, 222, 150, 34, 6); c.fill(); c.fillStyle = "#fff"; c.font = "900 14px 'Trebuchet MS',sans-serif"; c.fillText("RH · GENTE & GESTÃO", px2 + 75, 244);
+      // mesas com monitores (o Claude aberto na tela, claro)
+      for (let i = 0; i < 4; i++) {
+        const x = 110 + i * 250 - px * 26;
+        c.fillStyle = "#f7f8fa"; c.fillRect(x - 70, FLOOR - 64, 140, 10); c.fillStyle = "#c3cad3"; c.fillRect(x - 64, FLOOR - 54, 8, 54); c.fillRect(x + 56, FLOOR - 54, 8, 54);
+        c.fillStyle = "#2a3038"; rr(c, x - 34, FLOOR - 112, 68, 44, 4); c.fill(); c.fillRect(x - 4, FLOOR - 68, 8, 6);
+        c.fillStyle = "#faf5ef"; c.fillRect(x - 30, FLOOR - 108, 60, 36);
+        c.fillStyle = "#d97757"; c.fillRect(x - 10, FLOOR - 98, 20, 12); c.fillRect(x - 13, FLOOR - 94, 3, 4); c.fillRect(x + 10, FLOOR - 94, 3, 4); c.fillRect(x - 8, FLOOR - 86, 3, 4); c.fillRect(x + 5, FLOOR - 86, 3, 4);
+        c.fillStyle = "#1a0c06"; c.fillRect(x - 5, FLOOR - 95, 2, 4); c.fillRect(x + 3, FLOOR - 95, 2, 4);
+        if (i % 2 === 0) { c.fillStyle = "#fff"; c.fillRect(x + 36, FLOOR - 80, 14, 16); c.fillStyle = "#5a3a22"; c.fillRect(x + 38, FLOOR - 78, 10, 3); } // café
+      }
+      // planta e bebedouro
+      const vx = 30 - px * 30; c.fillStyle = "#8a6a4a"; c.fillRect(vx - 14, FLOOR - 40, 28, 40); c.fillStyle = "#3cae5c"; for (let k = 0; k < 5; k++) { c.beginPath(); c.ellipse(vx + (k - 2) * 8, FLOOR - 60 - (k % 2) * 14, 8, 22, (k - 2) * .35, 0, TAU); c.fill(); }
+      const bx2 = 930 - px * 30; c.fillStyle = "#d6dde4"; c.fillRect(bx2 - 18, FLOOR - 90, 36, 90); c.fillStyle = "rgba(120,190,255,.7)"; rr(c, bx2 - 15, FLOOR - 140, 30, 50, 8); c.fill();
+      // luzes de teto
+      for (let i = 0; i < 4; i++) { const x = 120 + i * 240; c.fillStyle = "#fff"; c.fillRect(x - 50, 0, 100, 8); glowDot(c, x, 8, 90, "rgba(255,255,255,.35)"); }
+    },
     reuniao(c, t, px, A) {
       c.fillStyle = "#0e1a28"; c.fillRect(0, 40, W, 300);
       for (let i = 0; i < 18; i++) { const x = i * 56 - px * 14, hh = 70 + h(i) * 170; c.fillStyle = "#16263a"; c.fillRect(x, 340 - hh, 46, hh); for (let k = 0; k < 8; k++) if (h(i * 9 + k) > .45) { c.fillStyle = "rgba(255,220,130,.75)"; c.fillRect(x + 6 + (k % 3) * 13, 340 - hh + 8 + Math.floor(k / 3) * 18, 6, 8); } }
@@ -173,12 +241,13 @@
     mk({ name: "Arquivo Morto", pal: ["#3a424e", "#252b35"], motif: "arquivo", floor: { top: "#4a525e", mid: "#2c323c", edge: "#9aa4b2", pat: "tiles" }, plats: [{ x: 90, w: 140, y: 335 }, { x: 730, w: 140, y: 335 }, { x: 410, w: 140, y: 270 }], music: { bpm: 124, root: 116.5, scale: "minor", prog: [0, 0, 2, 3], arp: [0, -1, 0, 3, -1, 3, 4, -1] } }),
     mk({ name: "Papelaria das Sombras", pal: ["#060c14", "#101c2c"], motif: "escuro", floor: { top: "#1c2c3c", mid: "#0e1824", edge: "#4a7aa0", pat: "stone" }, plats: [{ x: 120, w: 150, y: 335 }, { x: 690, w: 150, y: 335 }], dark: 290, darkA: .88, music: { bpm: 108, root: 98, scale: "phryg", prog: [0, 1, 0, 4], arp: [0, -1, -1, 2, -1, -1, 3, -1], lead: "triangle" } }),
     mk({ name: "Biblioteca Proibida", pal: ["#2a1a12", "#4a3020"], motif: "biblioteca", floor: { top: "#5a3a26", mid: "#3a2418", edge: "#c9955a", pat: "wood" }, plats: [{ x: 70, w: 160, y: 330 }, { x: 730, w: 160, y: 330 }, { x: 390, w: 180, y: 250 }], music: { bpm: 116, root: 110, scale: "harm", prog: [0, 3, 4, 0], arp: [0, 2, 4, 6, 4, 2, 0, -1], lead: "triangle" } }),
-    mk({ name: "Galeria Vernissage", pal: ["#efe8da", "#c9bfa8"], motif: "galeria", floor: { top: "#d8d2c4", mid: "#a8a090", edge: "#fff", pat: "checker" }, fric: .16, music: { bpm: 120, root: 146.8, scale: "major", prog: [0, 5, 3, 4], arp: [0, 2, 4, 7, 4, 2, 0, -1], lead: "triangle" } }),
+    mk({ name: "Sala do RH", pal: ["#f6f8fa", "#e3e8ee"], motif: "rh", floor: { top: "#e8ecf0", mid: "#b9c1ca", edge: "#ffffff", pat: "tiles" }, music: { bpm: 120, root: 146.8, scale: "major", prog: [0, 5, 3, 4], arp: [0, 2, 4, 7, 4, 2, 0, -1], lead: "triangle" } }),
     mk({ name: "Sala de Reunião Eterna", pal: ["#16243a", "#233a58"], motif: "reuniao", floor: { top: "#3a4658", mid: "#222c3c", edge: "#8aa0c0", pat: "tiles" }, plats: [{ x: 80, w: 160, y: 332 }, { x: 720, w: 160, y: 332 }], music: { bpm: 126, root: 123.47, scale: "minor", prog: [0, 3, 5, 4], arp: [0, 4, 7, 4, 3, 4, 7, 4] } }),
     mk({ name: "Tribunal do Rabisco", pal: ["#0a1030", "#1a2858"], motif: "tribunal", floor: { top: "#2a3458", mid: "#161c36", edge: "#c9a14a", pat: "checker" }, plats: [{ x: 60, w: 190, y: 330 }, { x: 710, w: 190, y: 330 }, { x: 385, w: 190, y: 250 }, { x: 150, w: 120, y: 210 }, { x: 690, w: 120, y: 210 }], music: { bpm: 130, root: 110, scale: "harm", prog: [0, 5, 3, 4], arp: [0, 2, 4, 7, 6, 4, 2, 0], lead: "sawtooth" } }),
     mk({ name: "Salão do Martelo", pal: ["#3a0e18", "#5a1a26"], motif: "martelo", floor: { top: "#4a2a2e", mid: "#2a1418", edge: "#c9a14a", pat: "stone" }, plats: [{ x: 100, w: 150, y: 335 }, { x: 710, w: 150, y: 335 }], music: { bpm: 100, root: 87.3, scale: "minor", prog: [0, 0, 5, 4], arp: [0, -1, -1, 0, -1, 3, -1, -1], bassWave: "square" } }),
     mk({ name: "Escritório da Diretoria", pal: ["#081820", "#10303c"], motif: "escritorio", floor: { top: "#1c3a46", mid: "#0e222c", edge: "#e8c24d", pat: "belt" }, plats: [{ x: 90, w: 150, y: 335 }, { x: 720, w: 150, y: 335 }, { x: 405, w: 150, y: 265 }], belt: 1, music: { bpm: 134, root: 130.8, scale: "phryg", prog: [0, 1, 0, 4], arp: [0, 3, 7, 3, 5, 3, 7, 10], lead: "sawtooth" } }),
-    mk({ name: "Covil do Grinch", pal: ["#06180e", "#1a4a2a"], motif: "covil", floor: { top: "#3a5a46", mid: "#1c3226", edge: "#e8fff0", pat: "snow" }, plats: [{ x: 70, w: 160, y: 330 }, { x: 730, w: 160, y: 330 }, { x: 390, w: 180, y: 240 }], music: { bpm: 138, root: 110, scale: "phryg", prog: [0, 1, 0, 6], arp: [0, 4, 7, 4, 0, 4, 8, 4], lead: "sawtooth" } })
+    mk({ name: "Covil do Grinch", pal: ["#06180e", "#1a4a2a"], motif: "covil", floor: { top: "#3a5a46", mid: "#1c3226", edge: "#e8fff0", pat: "snow" }, plats: [{ x: 70, w: 160, y: 330 }, { x: 730, w: 160, y: 330 }, { x: 390, w: 180, y: 240 }], music: { bpm: 138, root: 110, scale: "phryg", prog: [0, 1, 0, 6], arp: [0, 4, 7, 4, 0, 4, 8, 4], lead: "sawtooth" } }),
+    mk({ name: "Sala dos Servidores do TI", pal: ["#020806", "#06160e"], motif: "ti", floor: { top: "#14241c", mid: "#08120c", edge: "#4aff8a", pat: "grid" }, plats: [{ x: 90, w: 160, y: 335 }, { x: 710, w: 160, y: 335 }, { x: 395, w: 170, y: 255 }], music: { bpm: 150, root: 98, scale: "phryg", prog: [0, 1, 0, 5], arp: [0, 7, 3, 7, 1, 7, 3, 10], lead: "square", drums: true } })
   ];
 
   /* ---------- desenho do cenário ---------- */
