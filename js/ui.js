@@ -1,0 +1,262 @@
+/* UI — lobby animado, seleção de salões, fluxo da campanha, loop principal */
+(() => {
+  "use strict";
+  const { W, H, FLOOR, DT, fx, audio: A, clamp, lerp, rnd, POSES } = G;
+  const TAU = Math.PI * 2;
+  const $ = id => document.getElementById(id);
+  const cv = $("cv"), ctx = cv.getContext("2d", { alpha: false });
+  const stage = $("stage");
+  const SCREENS = ["sLoading", "sLobby", "sSelect", "sHelp", "sPause", "sResult", "sTransform", "sEnding"];
+  const show = (...ids) => { for (const s of SCREENS) $(s).classList.toggle("hidden", !ids.includes(s)); };
+
+  /* ---------- save ---------- */
+  let save = { cleared: [], best: {} };
+  try { save = Object.assign(save, JSON.parse(localStorage.getItem("uc_save") || "{}")); } catch (_) { }
+  const persist = () => { try { localStorage.setItem("uc_save", JSON.stringify(save)); } catch (_) { } };
+  const unlocked = () => Math.min(14, (save.cleared.length ? Math.max(...save.cleared) + 1 : 0));
+  const nextSalon = () => { for (let i = 0; i < 15; i++) if (!save.cleared.includes(i)) return i; return 14; };
+
+  /* ---------- escala do palco ---------- */
+  let k = 1;
+  function resize() {
+    const iw = window.innerWidth, ih = window.innerHeight;
+    const s = Math.min(iw / W, ih / H);
+    stage.style.transform = `scale(${s})`;
+    stage.style.left = ((iw - W * s) / 2) + "px"; stage.style.top = ((ih - H * s) / 2) + "px";
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    k = Math.max(.75, Math.min(2, s * dpr));
+    cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+    G.dpr = k; G.sizeOff();
+  }
+  window.addEventListener("resize", resize); resize();
+
+  /* ---------- estado ---------- */
+  let state = "loading";
+  G.state = () => state;
+  let entryHp = 100;
+
+  /* ---------- LOBBY (cena) ---------- */
+  let lt = 0, mouseX = .5;
+  window.addEventListener("pointermove", e => { mouseX = e.clientX / window.innerWidth; });
+  const hh = i => { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+  function drawLobby(c) {
+    lt += 1 / 60;
+    const t = lt, px = (mouseX - .5) * 2;
+    let g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#050a22"); g.addColorStop(.55, "#2a1a5a"); g.addColorStop(1, "#6a3a7a");
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    // estrelas
+    for (let i = 0; i < 90; i++) { c.globalAlpha = .3 + .7 * Math.abs(Math.sin(t * (1 + hh(i)) + i)); c.fillStyle = "#fff"; c.fillRect(hh(i) * W - px * 6, hh(i + 7) * 300, hh(i + 3) > .8 ? 2.4 : 1.4, hh(i + 3) > .8 ? 2.4 : 1.4); }
+    c.globalAlpha = 1;
+    // aurora
+    c.globalCompositeOperation = "lighter";
+    for (let b = 0; b < 3; b++) {
+      c.beginPath(); c.moveTo(0, 0);
+      for (let x = 0; x <= W; x += 20) c.lineTo(x - px * 14, 70 + b * 26 + Math.sin(x * .008 + t * .6 + b * 2) * 34);
+      for (let x = W; x >= 0; x -= 20) c.lineTo(x - px * 14, 150 + b * 26 + Math.sin(x * .006 + t * .5 + b) * 52);
+      c.closePath(); const ag = c.createLinearGradient(0, 40, 0, 220); const cols = ["rgba(80,255,170,", "rgba(150,110,255,", "rgba(80,200,255,"][b];
+      ag.addColorStop(0, cols + "0)"); ag.addColorStop(.5, cols + ".22)"); ag.addColorStop(1, cols + "0)"); c.fillStyle = ag; c.fill();
+    }
+    c.globalCompositeOperation = "source-over";
+    // lua
+    const mx = 780 - px * 18, my = 120;
+    let rg = c.createRadialGradient(mx, my, 10, mx, my, 190); rg.addColorStop(0, "rgba(255,250,220,.55)"); rg.addColorStop(1, "rgba(255,250,220,0)"); c.fillStyle = rg; c.fillRect(mx - 190, my - 190, 380, 380);
+    c.fillStyle = "#fff8dc"; c.beginPath(); c.arc(mx, my, 48, 0, TAU); c.fill(); c.fillStyle = "#e8dcb4"; c.beginPath(); c.arc(mx - 14, my - 10, 10, 0, TAU); c.arc(mx + 16, my + 14, 7, 0, TAU); c.fill();
+    // montanhas
+    for (let L = 0; L < 3; L++) {
+      c.fillStyle = ["#2a2a5a", "#1e1e46", "#14143a"][L]; c.beginPath(); c.moveTo(0, FLOOR);
+      for (let x = -40; x <= W + 40; x += 40) c.lineTo(x - px * (8 + L * 12), 300 + L * 50 - hh(x / 40 + L * 11) * (110 - L * 20) - Math.abs(Math.sin(x * .012 + L)) * 30);
+      c.lineTo(W, FLOOR); c.fill();
+    }
+    // castelo com 15 janelas
+    const cx = W / 2 - px * 14, base = 396;
+    c.fillStyle = "#0e0e2c";
+    c.fillRect(cx - 120, base - 130, 240, 130);
+    for (const [dx, hgt, w] of [[-150, 190, 50], [100, 190, 50], [-40, 260, 80], [-180, 120, 36], [144, 120, 36]]) {
+      c.fillRect(cx + dx, base - hgt, w, hgt); c.beginPath(); c.moveTo(cx + dx - 6, base - hgt); c.lineTo(cx + dx + w / 2, base - hgt - 40); c.lineTo(cx + dx + w + 6, base - hgt); c.fill();
+    }
+    for (let i = 0; i < 15; i++) {
+      const col = i % 5, row = Math.floor(i / 5), wx = cx - 112 + col * 48 + (row === 2 ? 0 : 0), wy = base - 38 - row * 48 - (row === 2 ? 0 : 0) + (row === 2 ? -92 + 92 : 0);
+      const done = save.cleared.includes(i), next = i === nextSalon();
+      c.fillStyle = done ? "#ffd34d" : next ? `rgba(255,${80 + 60 * Math.sin(t * 5)},80,1)` : "#2a2a5a";
+      c.fillRect(wx, wy - (row === 2 ? 0 : 0), 14, 22);
+      if (done || next) { c.globalAlpha = .3; c.fillStyle = done ? "#ffd34d" : "#ff5a5a"; c.fillRect(wx - 5, wy - 5, 24, 32); c.globalAlpha = 1; }
+    }
+    // pinheiros
+    for (let i = 0; i < 12; i++) { const x = i * 90 + 20 - px * 22, s = .8 + hh(i) * .7; c.fillStyle = "#07122a"; c.beginPath(); c.moveTo(x, FLOOR - 4); c.lineTo(x + 26 * s, FLOOR - 4); c.lineTo(x + 13 * s, FLOOR - 70 * s); c.fill(); c.beginPath(); c.moveTo(x + 2, FLOOR - 40 * s); c.lineTo(x + 24 * s, FLOOR - 40 * s); c.lineTo(x + 13 * s, FLOOR - 90 * s); c.fill(); }
+    // chão de neve
+    g = c.createLinearGradient(0, 452, 0, H); g.addColorStop(0, "#f2f6ff"); g.addColorStop(1, "#7a8ac0"); c.fillStyle = g;
+    c.beginPath(); c.moveTo(0, 470); for (let x = 0; x <= W; x += 30) c.lineTo(x, 458 + Math.sin(x * .02) * 6); c.lineTo(W, H); c.lineTo(0, H); c.fill();
+
+    // herói e chefe
+    const gy = 488;
+    const hero = {
+      x: 150 - px * 8, y: gy, dir: 1, s: 1.45, style: G.HERO, head: G.img["hero-cutout"], t, phase: 0, moving: 0, lean: .04 + Math.sin(t * 1.5) * .02, crouch: 0,
+      armF: [.9 + Math.sin(t * 2) * .08, 24], armB: [.7, 18], capeDrag: Math.sin(t * .9) * .25, prop: { kind: "sword", ang: -1.0 + Math.sin(t * 2) * .06, glow: .6 + .4 * Math.sin(t * 4) }
+    };
+    const idx = nextSalon(), def = G.BOSSES[idx];
+    const taunt = Math.sin(t * .9) > .6 ? POSES.taunt : POSES.idle;
+    lobbyPose = lobbyPose || { lean: 0, crouch: 0, propAng: 0, armF: [0, 20], armB: [0, 20] };
+    lobbyPose.lean = lerp(lobbyPose.lean, taunt.lean, .08); lobbyPose.crouch = lerp(lobbyPose.crouch, taunt.crouch, .08); lobbyPose.propAng = lerp(lobbyPose.propAng, taunt.propAng, .08);
+    lobbyPose.armF = [lerp(lobbyPose.armF[0], taunt.armF[0], .08), lerp(lobbyPose.armF[1], taunt.armF[1], .08)]; lobbyPose.armB = [lerp(lobbyPose.armB[0], taunt.armB[0], .08), lerp(lobbyPose.armB[1], taunt.armB[1], .08)];
+    const boss = { x: 810 - px * 8, y: gy - (def.fly ? 50 + Math.sin(t * 2) * 8 : 0), dir: -1, s: def.s * 1.0, style: def.style, head: G.img[def.face], t, phase: 0, moving: 0, lean: lobbyPose.lean, crouch: lobbyPose.crouch, armF: lobbyPose.armF, armB: lobbyPose.armB, prop: { kind: def.prop, ang: lobbyPose.propAng, scale: def.propScale || 1 }, capeDrag: .15 };
+    // brilho atrás
+    c.globalCompositeOperation = "lighter"; for (const [x, col] of [[hero.x, "rgba(120,170,255,.25)"], [boss.x, def.color2 ? def.color2.replace("#", "") && hexA(def.color2, .25) : "rgba(255,80,80,.25)"]]) { const rg2 = c.createRadialGradient(x, gy - 110, 10, x, gy - 110, 190); rg2.addColorStop(0, col); rg2.addColorStop(1, "rgba(0,0,0,0)"); c.fillStyle = rg2; c.fillRect(x - 190, gy - 300, 380, 380); } c.globalCompositeOperation = "source-over";
+    G.drawRig(c, hero); G.drawRig(c, boss);
+    // faíscas de confronto
+    if (Math.random() < .4) fx.spark(480 + rnd(-20, 20), gy - 120 + rnd(-30, 30), "#ffe17d", 1, .5);
+    fx.update(); fx.draw(c);
+    // neve
+    c.fillStyle = "#fff";
+    for (let i = 0; i < 80; i++) { const x = (hh(i) * W + Math.sin(t * .7 + i) * 24 + t * 12 * (hh(i + 9) - .3)) % W, y = (hh(i + 3) * H + t * (28 + hh(i + 5) * 40)) % H; c.globalAlpha = .4 + hh(i + 2) * .6; c.beginPath(); c.arc((x + W) % W, y, 1 + hh(i + 7) * 2, 0, TAU); c.fill(); }
+    c.globalAlpha = 1;
+    const vg = c.createRadialGradient(W / 2, H / 2, 280, W / 2, H / 2, 640); vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.5)"); c.fillStyle = vg; c.fillRect(0, 0, W, H);
+  }
+  let lobbyPose = null;
+  function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+
+  function refreshLobby() {
+    const n = save.cleared.length, nx = nextSalon(), def = G.BOSSES[nx];
+    $("lobbyInfo").innerHTML = `<b>${n >= 15 ? "CAMPANHA COMPLETA" : "PRÓXIMO SALÃO " + String(nx + 1).padStart(2, "0")}</b><span>${def.name}</span><small>${G.ARENAS[nx].name} · ${n}/15 salões vencidos</small>`;
+    $("bPlayTxt").textContent = n === 0 ? "JOGAR" : n >= 15 ? "JOGAR DE NOVO" : "CONTINUAR";
+    $("bSound").textContent = A.on ? "♫" : "×";
+  }
+  function buildGrid() {
+    const grid = $("grid"); grid.innerHTML = "";
+    const un = unlocked(), nx = nextSalon();
+    G.BOSSES.forEach((b, i) => {
+      const ar = G.ARENAS[i], d = document.createElement("div");
+      d.className = "card" + (i > un ? " lock" : "") + (i === nx && i <= un ? " next" : "");
+      d.style.background = `linear-gradient(160deg, ${hexA(b.color, 1)}, ${ar.pal[0]})`;
+      const best = save.best[i];
+      d.innerHTML = `<span class="no">${String(i + 1).padStart(2, "0")}</span>${best ? `<span class="rk">${best.rank}</span>` : ""}<img src="assets/${b.face}.webp" alt=""><div class="nm">${b.name}</div><div class="ar">${ar.name}</div>`;
+      if (i <= un) d.onclick = () => { A.sfx("ok"); startFight(i, i === 0 ? 100 : Math.max(60, Math.min(100, 70))); };
+      grid.appendChild(d);
+    });
+    $("selProg").textContent = `★ ${save.cleared.length} / 15`;
+  }
+
+  /* ---------- fluxo ---------- */
+  function toLobby() {
+    state = "lobby"; G.mode = "idle"; show("sLobby"); refreshLobby(); $("touch").classList.add("hidden"); lobbyPose = null;
+    A.init(); A.music("lobby", { bpm: 84, root: 130.8, scale: "major", prog: [0, 5, 3, 4], arp: [0, 2, 4, 2, 7, 4, 2, 4], mel: [4, -1, -1, -1, 2, -1, -1, -1, 0, -1, -1, -1, 2, -1, 4, -1, 7, -1, -1, -1, 4, -1, 2, -1, 4, -1, -1, -1, -1, -1, -1, -1], lead: "triangle", drums: false, bassWave: "triangle" });
+    fx.clear();
+  }
+  function startFight(i, hp) {
+    A.init(); entryHp = hp ?? 100; G.entryIndex = i;
+    state = "fight"; show();
+    G.startFight(i, entryHp);
+    if (isTouch) $("touch").classList.remove("hidden");
+    G.input.clear();
+  }
+  G.onBossDead = function () {
+    const i = G.salon, def = G.BOSSES[i];
+    const st = G.stats, tm = st.time, dmg = G.P.dmgTaken;
+    const par = def.hp / 9;
+    const pts = 100 - dmg * .75 - Math.max(0, tm - par) * .6 + Math.min(10, (st.maxCombo || 0) * .4);
+    const rank = pts >= 86 ? "S" : pts >= 68 ? "A" : pts >= 48 ? "B" : "C";
+    if (!save.cleared.includes(i)) save.cleared.push(i);
+    const prev = save.best[i];
+    const order = "CBAS";
+    if (!prev || order.indexOf(rank) > order.indexOf(prev.rank) || (order.indexOf(rank) === order.indexOf(prev.rank) && tm < prev.time)) save.best[i] = { rank, time: Math.round(tm) };
+    persist();
+    A.sfx("win"); A.stop();
+    const nextHp = Math.min(100, G.P.hp + 40);
+    const ended = i >= 14;
+    $("touch").classList.add("hidden");
+    const mm = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+    const stats = `<div><b>${mm(tm)}</b><span>TEMPO</span></div><div><b>${Math.round(dmg)}</b><span>DANO TOMADO</span></div><div><b>${st.hits}</b><span>GOLPES</span></div><div><b>${st.maxCombo || 0}</b><span>MAIOR COMBO</span></div>`;
+    if (ended) {
+      $("eStats").innerHTML = stats; show("sEnding"); state = "result";
+      const cf = $("confetti"); cf.innerHTML = ""; for (let n = 0; n < 60; n++) { const e = document.createElement("i"); e.style.left = Math.random() * 100 + "%"; e.style.background = ["#ffd34d", "#ff6a7a", "#7fd8ff", "#9aff8a", "#fff"][n % 5]; e.style.animationDuration = 2 + Math.random() * 3 + "s"; e.style.animationDelay = -Math.random() * 4 + "s"; cf.appendChild(e); }
+      A.music("end", { bpm: 100, root: 130.8, scale: "major", prog: [0, 3, 4, 0], arp: [0, 2, 4, 7, 4, 2, 0, 2], lead: "triangle", drums: true });
+      return;
+    }
+    $("rTitle").textContent = def.name + " caiu!"; $("rRank").textContent = rank; $("rStats").innerHTML = stats;
+    $("rKicker").textContent = "SALÃO " + String(i + 1).padStart(2, "0") + " CONCLUÍDO";
+    $("rNext").classList.remove("hidden"); $("rNext").textContent = i === 13 ? "ENFRENTAR O GRINCH ▶" : "PRÓXIMO SALÃO ▶";
+    $("rNext").onclick = () => { A.sfx("ok"); if (i === 13) transformToGrinch(nextHp); else startFight(i + 1, nextHp); };
+    $("rRetry").onclick = () => { A.sfx("ui"); startFight(i, entryHp); };
+    show("sResult"); state = "result";
+  };
+  function transformToGrinch(hp) {
+    show("sTransform"); state = "transform"; A.sfx("roar"); A.sfx("phase");
+    setTimeout(() => startFight(14, hp), 2600);
+  }
+  G.onLose = function () {
+    $("touch").classList.add("hidden");
+    $("rKicker").textContent = "O CASTELO FICOU COM O KIT"; $("rTitle").textContent = "DERROTADO"; $("rRank").textContent = "☠";
+    const mm = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+    const b = G.boss; $("rStats").innerHTML = `<div><b>${b ? Math.round(b.hp / b.maxHp * 100) : 0}%</b><span>VIDA DO CHEFE</span></div><div><b>${mm(G.stats.time)}</b><span>TEMPO</span></div><div><b>${G.stats.hits}</b><span>GOLPES</span></div><div><b>${G.stats.maxCombo || 0}</b><span>MAIOR COMBO</span></div>`;
+    $("rNext").classList.add("hidden"); $("rRetry").onclick = () => { A.sfx("ui"); startFight(G.salon, entryHp); };
+    show("sResult"); state = "result";
+  };
+  G.onPause = function () {
+    if (state === "fight" && (G.mode === "fight" || G.mode === "intro")) { state = "paused"; show("sPause"); $("pSound").textContent = "SOM: " + (A.on ? "LIGADO" : "DESLIGADO"); }
+    else if (state === "paused") resume();
+  };
+  function resume() { state = "fight"; show(); G.input.clear(); }
+
+  /* ---------- botões ---------- */
+  $("bPlay").onclick = () => { A.init(); A.sfx("ok"); const n = save.cleared.length; if (n >= 15) startFight(0, 100); else startFight(nextSalon(), n === 0 ? 100 : 100); };
+  $("bSelect").onclick = () => { A.init(); A.sfx("ui"); buildGrid(); state = "select"; show("sSelect"); };
+  $("bHelp").onclick = () => { A.init(); A.sfx("ui"); show("sHelp"); state = "help"; };
+  $("helpBack").onclick = () => { A.sfx("ui"); toLobby(); };
+  $("selBack").onclick = () => { A.sfx("ui"); toLobby(); };
+  $("bSound").onclick = () => { A.init(); A.toggle(); refreshLobby(); if (A.on) A.sfx("ui"); };
+  $("bFull").onclick = () => { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else (d.requestFullscreen || d.webkitRequestFullscreen || (() => { })).call(d); };
+  $("pResume").onclick = () => { A.sfx("ui"); resume(); };
+  $("pRetry").onclick = () => { A.sfx("ui"); startFight(G.salon, entryHp); };
+  $("pLobby").onclick = () => { A.sfx("ui"); toLobby(); };
+  $("pSound").onclick = () => { A.toggle(); $("pSound").textContent = "SOM: " + (A.on ? "LIGADO" : "DESLIGADO"); };
+  $("rLobby").onclick = () => { A.sfx("ui"); toLobby(); };
+  $("eLobby").onclick = () => { A.sfx("ui"); toLobby(); };
+  $("tPause").addEventListener("pointerdown", e => { e.preventDefault(); G.onPause(); });
+  let isTouch = "ontouchstart" in window || (window.matchMedia && matchMedia("(pointer:coarse)").matches);
+  G.bindTouch();
+  window.addEventListener("pointerdown", e => { if (e.pointerType === "touch" && !isTouch) { isTouch = true; if (state === "fight") $("touch").classList.remove("hidden"); } }, true);
+  if (/[?&]touch=1/.test(location.search)) isTouch = true;
+
+  /* ---------- instalar (PWA / Android) ---------- */
+  let deferred = null;
+  const standalone = window.matchMedia && (matchMedia("(display-mode: standalone)").matches || navigator.standalone);
+  const mobileUA = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (!standalone && mobileUA) $("bInstall").classList.remove("hidden");
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferred = e; if (!standalone) $("bInstall").classList.remove("hidden"); });
+  window.addEventListener("appinstalled", () => { $("bInstall").classList.add("hidden"); toast("Instalado! Procure o ícone na tela inicial."); });
+  function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("show"); setTimeout(() => el.classList.remove("show"), 4200); }
+  $("bInstall").onclick = async () => {
+    A.init(); A.sfx("ok");
+    if (deferred) { deferred.prompt(); try { await deferred.userChoice; } catch (_) { } deferred = null; }
+    else if (/iPhone|iPad|iPod/i.test(navigator.userAgent)) toast("No iPhone: toque em Compartilhar e depois em Adicionar à Tela de Início.");
+    else toast("No Android: abra o menu ⋮ do Chrome e toque em Instalar app.");
+  };
+
+  /* ---------- loop ---------- */
+  let last = 0, acc = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; acc += dt;
+    let steps = 0;
+    while (acc >= DT && steps < 5) {
+      acc -= DT; steps++;
+      if (state === "fight") G.fightStep();
+    }
+    if (steps === 5) acc = 0;
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    if (state === "fight" || state === "paused" || state === "result" || state === "transform") { if (G.boss) G.fightDraw(ctx); else drawLobby(ctx); }
+    else drawLobby(ctx);
+  }
+
+  /* ---------- boot ---------- */
+  G.loadImages().then(() => {
+    toLobby();
+    requestAnimationFrame(frame);
+    if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("service-worker.js").catch(() => { });
+    // debug: ?salao=N inicia direto
+    const q = new URLSearchParams(location.search).get("salao");
+    if (q !== null) { startFight(clamp(parseInt(q) || 0, 0, 14), 100); }
+  });
+  // som precisa de gesto
+  window.addEventListener("pointerdown", () => A.init(), { once: true });
+  window.addEventListener("keydown", () => A.init(), { once: true });
+})();

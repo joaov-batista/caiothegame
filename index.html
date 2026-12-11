@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0a1230">
+  <meta name="description" content="A Última Canetada: 15 salões, 15 chefes, uma espada-lápis. Um jogo de luta de chefes de amigo secreto.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>A Última Canetada — Castelo do Kit</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="assets/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="stylesheet" href="styles.css?v=6">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="cv" width="960" height="540"></canvas>
+
+    <!-- carregando -->
+    <section class="screen" id="sLoading"><div class="loading"><b>A ÚLTIMA CANETADA</b><span>afiando o lápis…</span></div></section>
+
+    <!-- LOBBY -->
+    <section class="screen hidden" id="sLobby">
+      <div class="logo">
+        <small>CASTELO DO KIT · 15 SALÕES · 15 LUTAS</small>
+        <h1><span>A ÚLTIMA</span><em>CANETADA</em></h1>
+      </div>
+      <div class="lobby-info" id="lobbyInfo"></div>
+      <nav class="menu">
+        <button class="btn big" id="bPlay"><span id="bPlayTxt">JOGAR</span><i>⚔</i></button>
+        <button class="btn" id="bSelect">SALÕES <i>🏰</i></button>
+        <button class="btn" id="bHelp">COMO JOGAR <i>⌨</i></button>
+        <button class="btn install hidden" id="bInstall">BAIXAR PARA ANDROID <i>📲</i></button>
+      </nav>
+      <button class="btn sq top" id="bSound" title="Som">♫</button>
+      <button class="btn sq top" id="bFull" title="Tela cheia">⛶</button>
+      <div class="lobby-hint">A D mover · W pular · J atacar · K esquivar · L especial · ↓ + J no ar = golpe pra baixo</div>
+    </section>
+
+    <!-- SELEÇÃO DE SALÃO -->
+    <section class="screen hidden" id="sSelect">
+      <header class="bar"><button class="btn sm" id="selBack">◀ VOLTAR</button><h2>ESCOLHA O SALÃO</h2><div id="selProg" class="pill"></div></header>
+      <div class="grid" id="grid"></div>
+    </section>
+
+    <!-- COMO JOGAR -->
+    <section class="screen hidden" id="sHelp">
+      <div class="panel wide">
+        <h2>COMO LUTAR</h2>
+        <div class="keys">
+          <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd><span>Mover</span></div>
+          <div><kbd>W</kbd> <kbd>␣</kbd> <kbd>↑</kbd><span>Pular (aperte de novo no ar: pulo duplo)</span></div>
+          <div><kbd>J</kbd> <kbd>X</kbd><span>Atacar — combo de 3 golpes</span></div>
+          <div><kbd>↓</kbd>+<kbd>J</kbd> <small>no ar</small><span><b>Golpe pra baixo</b>: mergulho que quica no chefe e nos projéteis</span></div>
+          <div><kbd>↓</kbd>+<kbd>J</kbd> <small>no chão</small><span>Rasteira</span></div>
+          <div><kbd>K</kbd> <kbd>⇧</kbd><span>Esquiva (invulnerável) · <kbd>J</kbd> durante ela = estocada</span></div>
+          <div><kbd>L</kbd><span>Especial (50%): onda de grafite · <b>Ultimate (100%)</b>: Canetada Suprema</span></div>
+          <div><kbd>↓</kbd>+<kbd>W</kbd><span>Descer de plataformas</span></div>
+        </div>
+        <ul class="tips">
+          <li>Quebre a barra amarela do chefe para <b>atordoá-lo</b>: ele toma 50% a mais de dano e perde o ataque.</li>
+          <li>Rebater projéteis com a espada enche o especial.</li>
+          <li>Cada salão tem uma regra própria: buracos, escuridão, chão de tinta, esteira…</li>
+        </ul>
+        <button class="btn" id="helpBack">ENTENDI</button>
+      </div>
+    </section>
+
+    <!-- PAUSA -->
+    <section class="screen hidden" id="sPause">
+      <div class="panel">
+        <h2>PAUSA</h2>
+        <button class="btn big" id="pResume">CONTINUAR ▶</button>
+        <button class="btn" id="pRetry">REINICIAR LUTA ↻</button>
+        <button class="btn" id="pSound">SOM: LIGADO</button>
+        <button class="btn" id="pLobby">LOBBY ⌂</button>
+      </div>
+    </section>
+
+    <!-- RESULTADO -->
+    <section class="screen hidden" id="sResult">
+      <div class="panel result">
+        <small id="rKicker">SALÃO CONCLUÍDO</small>
+        <h2 id="rTitle">VITÓRIA!</h2>
+        <div class="rank" id="rRank">S</div>
+        <div class="stats" id="rStats"></div>
+        <div class="row">
+          <button class="btn big" id="rNext">PRÓXIMO SALÃO ▶</button>
+          <button class="btn" id="rRetry">REPETIR ↻</button>
+          <button class="btn" id="rLobby">LOBBY ⌂</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TRANSFORMAÇÃO -->
+    <section class="screen hidden" id="sTransform">
+      <div class="tf-flare"></div>
+      <small>O DONO GERAL TINHA OUTRA FORMA</small>
+      <img src="assets/grinch.webp" alt="">
+      <h2>GILBERTO <em>GRINCH</em></h2>
+      <p>Ele voltou mais verde e mais rancoroso.</p>
+    </section>
+
+    <!-- FINAL -->
+    <section class="screen hidden" id="sEnding">
+      <div class="confetti" id="confetti"></div>
+      <div class="panel result">
+        <small>O CASTELO SE CURVA</small>
+        <h2>KIT RESGATADO.<br><em>EMPRESA TAMBÉM.</em></h2>
+        <div class="trophy">🏆<span><small>CONQUISTA DESBLOQUEADA</small><b>Dono da empresa</b></span></div>
+        <div class="stats" id="eStats"></div>
+        <button class="btn big" id="eLobby">VOLTAR AO LOBBY ⌂</button>
+      </div>
+    </section>
+
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <!-- controles de toque -->
+  <div id="touch" class="hidden">
+    <div class="tpad left">
+      <button data-act="left" class="tb">◀</button>
+      <button data-act="right" class="tb">▶</button>
+    </div>
+    <div class="tpad right">
+      <button data-act="down" class="tb sm2">▼</button>
+      <button data-act="special" class="tb sm2 sp">★</button>
+      <button data-act="dash" class="tb sm2">≫</button>
+      <button data-act="jump" class="tb">▲</button>
+      <button data-act="attack" class="tb atk">⚔</button>
+    </div>
+    <button id="tPause" class="tb pz">Ⅱ</button>
+  </div>
+  <div id="rotate"><div><b>↻</b><p>Gire o celular<br>para lutar</p></div></div>
+
+  <script src="js/core.js?v=6"></script>
+  <script src="js/draw.js?v=6"></script>
+  <script src="js/arenas.js?v=6"></script>
+  <script src="js/engine.js?v=6"></script>
+  <script src="js/bosses.js?v=6"></script>
+  <script src="js/ui.js?v=6"></script>
+</body>
+</html>
