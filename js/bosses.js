@@ -1314,14 +1314,14 @@
     face: "thiago", card: "assets/thiago.svg", ghost: true, fly: true, noStagger: true, extraStage: true,
     name: "Thiago do TI", title: "Fase Extra · O PJ Invisível", color: "#0e3a22", color2: "#4aff8a", hp: 600, poise: 999, s: 1.2, prop: "pen", pref: 0, speed: 0, heatMax: 99,
     style: { shape: "suit", coat: "#0e3a22", trim: "#4aff8a", pants: "#0a1a10", boot: "#050a07", skin: "#c99a7a", leg: 32, torso: 42, head: 68, sw: 26, ww: 18 },
-    phases: [.66, .33], intro: "VOCÊ VEIO PRA ME SUBSTITUIR?... QUEM PENSA QUE É? EU SOU O MAIOR DO TI... NUNCA VAI CHEGAR AOS MEUS PÉS...", defeat: "MEU... SERVIDOR... MEU... DRIVEBOX...",
+    phases: [.66, .33], intro: "VOCÊ VEIO PRA ME SUBSTITUIR?... QUEM PENSA QUE É? EU SOU O MAIOR DO TI... NUNCA VAI CHEGAR AOS MEUS PÉS...", defeat: "MEU... SERVIDOR... MEU... DROPBOX...",
     phaseSay: ["ATUALIZAÇÃO OBRIGATÓRIA!", "MODO DEUS DO TI ATIVADO!"], recover: "",
     setup(b) { b.x = 480; b.vis = false; b.extra.fin = false; b.extra.talk = 4; },
     update(b) {
       b.vis = false; b.x = 480; b.h = 0; b.heat = 0; b.poise = 0; b.stun = 0;
       if (G.mode !== "fight") return;
       if (b.extra.fin) { P.hp = Math.max(P.hp, 30); if (G.finale && G.finale.fail) P.inv = Math.max(P.inv, .3); } // o final não mata o Caio
-      if (!b.extra.mission) { b.extra.mission = true; G.banner("MISSÃO", "SALVE O DRIVEBOX! IMPEÇA O SKYBOX!", "#4aff8a", 2.6); b.extra.mig = 0; }
+      if (!b.extra.mission) { b.extra.mission = true; G.banner("MISSÃO", "SALVE O DROPBOX! IMPEÇA O SKYBOX!", "#4aff8a", 2.6); b.extra.mig = 0; }
       if (!b.extra.fin) { const n = G.minions.filter(m => m.tag === "alvo" && !m.dead).length; b.extra.mig = Math.min(90, (b.extra.mig || 0) + n * .55 * DT); }
       b.extra.talk -= DT; if (b.extra.talk <= 0 && !b.extra.fin) { b.extra.talk = rnd(5, 8); b.say(pick(THIAGO_FALAS), 2.2); }
       if (!b.extra.fin && b.hp / b.maxHp < .14) { b.extra.fin = true; b.interrupt(b.def.finale(b)); }
@@ -1336,19 +1336,19 @@
         c.fillStyle = "#4aff8a"; c.textAlign = "left"; c.textBaseline = "middle"; c.fillText(s + (Math.sin(G.time * 10) > 0 ? "█" : ""), x + 14, y + 18);
         c.restore();
       }
-      if (!G.finale && !b.dead && b.extra.mig !== undefined) { // medidor: as máquinas vivas migram o DRIVEBOX
+      if (!G.finale && !b.dead && b.extra.mig !== undefined) { // medidor: as máquinas vivas migram o DROPBOX
         c.save(); const x = W / 2 - 150, y = 142, m = b.extra.mig / 100;
         c.fillStyle = "rgba(0,0,0,.6)"; G.rr(c, x - 8, y - 18, 316, 36, 8); c.fill();
-        c.font = "900 11px monospace"; c.fillStyle = "#7fd8ff"; c.textAlign = "center"; c.fillText("MIGRAÇÃO DRIVEBOX → SKYBOX: " + Math.floor(b.extra.mig) + "%  (QUEBRE AS MÁQUINAS!)", W / 2, y - 5);
+        c.font = "900 11px monospace"; c.fillStyle = "#7fd8ff"; c.textAlign = "center"; c.fillText("MIGRAÇÃO DROPBOX → SKYBOX: " + Math.floor(b.extra.mig) + "%  (QUEBRE AS MÁQUINAS!)", W / 2, y - 5);
         c.fillStyle = "#123"; c.fillRect(x, y + 2, 300, 8); c.fillStyle = m > .7 ? "#ff6a4a" : "#7fd8ff"; c.fillRect(x, y + 2, 300 * m, 8); c.restore();
       }
       const F = G.finale; if (!F) return;
-      // barra de migração DRIVEBOX -> SKYBOX
+      // barra de migração DROPBOX -> SKYBOX
       if (F.prog !== undefined && !F.gil) {
         c.save(); const x = 230, y = 170, w = 500;
         c.fillStyle = "rgba(0,0,0,.8)"; G.rr(c, x - 14, y - 34, w + 28, 84, 10); c.fill(); c.strokeStyle = F.fail ? "#ff4a4a" : "#7fd8ff"; c.lineWidth = 3; c.stroke();
         c.font = "900 16px monospace"; c.textAlign = "center"; c.fillStyle = F.fail ? "#ff4a4a" : "#7fd8ff";
-        c.fillText(F.fail ? "SKYBOX: ERRO CRÍTICO! SOBRECARGA TOTAL!" : F.prog >= 100 ? "MIGRAÇÃO CONCLUÍDA. ADEUS, DRIVEBOX. ☁" : "THIAGO MIGRANDO DRIVEBOX → SKYBOX... " + Math.floor(F.prog) + "%", W / 2, y - 12);
+        c.fillText(F.fail ? "SKYBOX: ERRO CRÍTICO! SOBRECARGA TOTAL!" : F.prog >= 100 ? "MIGRAÇÃO CONCLUÍDA. ADEUS, DROPBOX. ☁" : "THIAGO MIGRANDO DROPBOX → SKYBOX... " + Math.floor(F.prog) + "%", W / 2, y - 12);
         c.fillStyle = "#132"; c.fillRect(x, y, w, 22); c.fillStyle = F.fail ? (Math.sin(G.time * 30) > 0 ? "#ff4a4a" : "#601010") : "#7fd8ff"; c.fillRect(x, y, w * Math.min(1, F.prog / 100), 22);
         c.restore();
       }
@@ -1359,7 +1359,7 @@
         if (g.bubble) { g.bubble.t -= 1 / 60; if (g.bubble.t > 0) G.drawBubble(c, g.x, FLOOR - g.h - d.s * 150 - 40, g.bubble); }
       }
     },
-    *finale(b) { // o Thiago CONSEGUE trocar o DRIVEBOX pelo SKYBOX... dá tudo errado... e o Sr. Gilberto salva o Caio.
+    *finale(b) { // o Thiago CONSEGUE trocar o DROPBOX pelo SKYBOX... dá tudo errado... e o Sr. Gilberto salva o Caio.
       G.killMinions(); G.clearThreats();
       b.say("CHEGA! VOU MIGRAR TUDO PRO SKYBOX AGORA!", 2.4); A.sfx("glitch"); fx.flash(.5, "#7fd8ff");
       G.finale = { prog: Math.max(b.extra.mig || 0, 40) }; yield 1.2;
@@ -1369,7 +1369,7 @@
         yield .45;
       }
       G.finale.sky = true; A.sfx("phase"); fx.flash(.6, "#bfe6ff");
-      b.say("CONSEGUI!!! O SKYBOX É MEU! ADEUS, DRIVEBOX!", 2.2); yield 2;
+      b.say("CONSEGUI!!! O SKYBOX É MEU! ADEUS, DROPBOX!", 2.2); yield 2;
       G.finale.fail = true; A.sfx("wrong"); fx.shake(18); fx.flash(.6, "#ff3030");
       b.say("PERA... POR QUE TÁ TUDO PEGANDO FOGO?! CADÊ O SUPORTE?!", 2.2); yield 1.4;
       // o Skybox explode numa onda de código em cima do Caio
@@ -1384,7 +1384,7 @@
       G.projs.length = 0; fx.shake(24); fx.dust(g.x, FLOOR, 18, "#cfe", 1.8); fx.ring(g.x, FLOOR, 200, "#e8c24d", .45, 10); fx.flash(.5, "#e8c24d"); A.sfx("boom");
       g.armF = [-1.2, 30]; g.armB = [-1.0, 28]; g.prop = -1.5;
       g.bubble = { s: "CAIO, DEIXA COMIGO.", t: 1.8, max: 1.8 }; yield 1.8;
-      g.bubble = { s: "RESTAURANDO O DRIVEBOX... DO BACKUP DO DONO!", t: 1.8, max: 1.8 }; G.finale.sky = false; G.finale.fail = false; G.finale.prog = undefined; A.sfx("ok"); fx.flash(.4, "#4aff8a"); yield 1.6;
+      g.bubble = { s: "RESTAURANDO O DROPBOX... DO BACKUP DO DONO!", t: 1.8, max: 1.8 }; G.finale.sky = false; G.finale.fail = false; G.finale.prog = undefined; A.sfx("ok"); fx.flash(.4, "#4aff8a"); yield 1.6;
       g.dir = 480 > g.x ? 1 : -1; g.armF = [.9, 22]; g.armB = [.7, 18]; g.prop = -1.1;
       const tx = 480 - g.dir * 90; g.moving = 1;
       while (Math.abs(g.x - tx) > 8) { g.x += sign(tx - g.x) * 420 * DT; g.walk += DT * 12; yield 0; }

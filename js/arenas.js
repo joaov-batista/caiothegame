@@ -144,11 +144,11 @@
         c.font = "900 11px monospace"; c.fillStyle = br ? "#ff4a4a" : "#4aff8a"; c.textAlign = "center"; c.fillText(br ? "OFFLINE" : "SRV-THIAGO (PJ)", x, y - 8);
         if (br) { c.strokeStyle = "#ffdddd"; c.lineWidth = 2; c.beginPath(); c.moveTo(x - 50, y + 30); c.lineTo(x - 10, y + 90); c.lineTo(x - 30, y + 140); c.lineTo(x + 20, y + 200); c.stroke(); if (Math.random() < .3) G.fx.parts.push({ k: "blob", x: x + rnd(-40, 40), y: y + rnd(0, 40), vx: rnd(-10, 10), vy: -60, life: 1, max: 1, r: 14, col: "rgba(60,60,60,.5)" }); }
       }
-      // logo DRIVEBOX
+      // logo DROPBOX
       c.save(); c.translate(W / 2 - px * 6, 54); c.fillStyle = "rgba(0,0,0,.55)"; G.rr(c, -120, -24, 240, 48, 10); c.fill();
       c.strokeStyle = "#4aff8a"; c.lineWidth = 2; G.rr(c, -120, -24, 240, 48, 10); c.stroke();
       c.font = "900 24px 'Trebuchet MS',sans-serif"; c.fillStyle = "#4aff8a"; c.textAlign = "center"; c.textBaseline = "middle";
-      c.fillText((G.finale && G.finale.sky) ? "SKYBOX ▒▒▒" : "▣ DRIVEBOX", 0, 1); c.restore();
+      c.fillText((G.finale && G.finale.sky) ? "SKYBOX ▒▒▒" : "▣ DROPBOX", 0, 1); c.restore();
       c.textBaseline = "alphabetic";
     },
     rh(c, t, px, A) { // Sala do RH: escritório branco

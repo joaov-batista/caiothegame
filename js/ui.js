@@ -183,7 +183,7 @@
     }
     $("rTitle").textContent = def.name + " caiu!"; $("rRank").textContent = rank; $("rStats").innerHTML = stats;
     $("rKicker").textContent = "SALÃO " + String(i + 1).padStart(2, "0") + " CONCLUÍDO";
-    $("rNext").classList.remove("hidden"); $("rNext").textContent = i === 13 ? "ENFRENTAR O GRINCH ▶" : i === 14 ? "FASE EXTRA: SALVAR O DRIVEBOX ▶" : "PRÓXIMO SALÃO ▶";
+    $("rNext").classList.remove("hidden"); $("rNext").textContent = i === 13 ? "ENFRENTAR O GRINCH ▶" : i === 14 ? "FASE EXTRA: SALVAR O DROPBOX ▶" : "PRÓXIMO SALÃO ▶";
     $("rNext").onclick = () => { A.sfx("ok"); if (i === 13) transformToGrinch(nextHp); else startFight(i + 1, nextHp); };
     $("rRetry").onclick = () => { A.sfx("ui"); startFight(i, entryHp); };
     show("sResult"); state = "result";
