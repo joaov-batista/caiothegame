@@ -115,5 +115,10 @@ kbd{display:inline-block;min-width:26px;text-align:center;padding:3px 7px;border
 @media (orientation:portrait) and (pointer:coarse){#rotate{display:grid}}
 
 .btn.install{background:linear-gradient(#9affb0,#2fb85a);box-shadow:0 5px 0 #145a28,0 8px 14px rgba(0,0,0,.45);font-size:15px;padding:12px 18px}
-.menu{bottom:44px;gap:9px}
+.menu{bottom:48px;display:grid;grid-template-columns:1fr 1fr;gap:10px;width:440px}
+.menu .btn.big,#bInstall{grid-column:1/-1}
+.lobby-info{top:212px}
+.menu .btn:not(.big){font-size:15px;padding:11px 12px;gap:8px}
+.menu .btn.big{font-size:24px;padding:15px 30px}
+@media (max-height:460px){.menu{bottom:40px;gap:7px;width:420px}.menu .btn:not(.big){font-size:13px;padding:8px 10px}.menu .btn.big{font-size:20px;padding:11px 24px}.lobby-hint{display:none}}
 .end-txt{max-width:520px;margin:6px auto 14px;font-size:14px;line-height:1.45;opacity:.9}

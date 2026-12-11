@@ -222,7 +222,10 @@
   const CTRL_NOMES = { classic: "CLÁSSICO (A/D · J K L)", mouse: "WASD + SHIFT + Q + MOUSE" };
   function refreshCtrl() {
     const t = "CONTROLES: " + CTRL_NOMES[G.scheme] + (G.padOn ? " · " + G.padName + " ✔" : "");
-    $("bCtrl").innerHTML = t + " <i>🎮</i>"; $("pCtrl").textContent = t;
+    $("bCtrl").innerHTML = "CONTROLES: " + (G.padOn ? "CONTROLE" : G.scheme === "mouse" ? "MOUSE" : "CLÁSSICO") + " <i>🎮</i>"; $("pCtrl").textContent = t;
+    $("lobbyHint").textContent = G.padOn ? "Analógico mover · ✕ pular · □ atacar (na hora certa = PARRY) · ○ esquivar · △ especial"
+      : G.scheme === "mouse" ? "A D mover · W/ESPAÇO pular · CLIQUE atacar (na hora certa = PARRY) · SHIFT/botão direito esquivar · Q especial"
+      : "A D mover · W pular · J atacar (na hora certa = PARRY) · K esquivar · L especial · ↓ + J no ar = golpe pra baixo";
   }
   function cycleCtrl() { G.setScheme(G.scheme === "classic" ? "mouse" : "classic"); save.controls = G.scheme; persist(); refreshCtrl(); A.sfx("ui"); toast("Controles: " + CTRL_NOMES[G.scheme] + (G.scheme === "mouse" ? " — clique = atacar · botão direito/SHIFT = esquivar · Q = especial" : "")); }
   G.setScheme(save.controls || "classic"); refreshCtrl();
