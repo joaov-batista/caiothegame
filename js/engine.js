@@ -17,9 +17,14 @@
     low: { su: .06, act: .1, rec: .16, dmg: 8, hb: [64, -24, 140, 46], lunge: 120, ang: [.55, .15], sh: 4, poise: 12, snd: "heavy", crouch: .75 },
     lunge: { su: .02, act: .15, rec: .2, dmg: 11, hb: [64, -60, 150, 78], lunge: 520, ang: [-.15, -.15], sh: 6, poise: 12, snd: "heavy", reach: 38 }
   };
+  /** melhorias da loja + lápis equipado (preenchido pela UI antes de cada luta) */
+  G.loadout = { maxHp: 150, dmg: 1, def: 1, meter: 1, parry: 1, poise: 1, revive: 0, skin: null };
+  const L = () => G.loadout;
+  /** hp = porcentagem (0–100) da vida máxima */
   G.resetPlayer = function (hp, meter = 0) {
+    const mx = Math.round(L().maxHp || 150);
     Object.assign(P, {
-      x: 200, y: FLOOR, vx: 0, vy: 0, dir: 1, hp: hp ?? 100, maxHp: 100, meter,
+      x: 200, y: FLOOR, vx: 0, vy: 0, dir: 1, hp: Math.max(1, Math.round(mx * Math.min(100, hp ?? 100) / 100)), maxHp: mx, meter, revived: false,
       st: "free", stT: 0, combo: 0, comboT: 0, onGround: true, plat: null, jumps: 1, airDash: 1, dashCd: 0, dashT: 0,
       inv: 0, coyote: 0, dropT: 0, atk: null, flash: 0, slip: 0, squash: 0, hurtT: 0, phase: 0, t: 0, capeDrag: 0,
       jumpCut: false, specialT: 0, specialKind: 0, diveHit: false, pose: { armF: [.95, 22], armB: [.7, 18], propAng: -1.15, lean: 0, crouch: 0 },
@@ -42,7 +47,7 @@
   /** janela de parry: só vale para um ataque "limpo" (sem spam logo antes) */
   function armParry() {
     const fresh = P.t - (P.lastAtk ?? -9) > .45;
-    P.lastAtk = P.t; P.parryT = fresh ? .17 : 0;
+    P.lastAtk = P.t; P.parryT = fresh ? .17 * L().parry : 0;
   }
   function startDive() {
     armParry();
@@ -75,13 +80,13 @@
     for (const m of G.minions) {
       if (m.dead || m.intangible || P.atk.hitM.has(m) || !overlap(rect, G.minionBox(m))) continue;
       P.atk.hitM.add(m);
-      if (G.hitMinion(m, d.dmg, P.dir, d.heavy)) { any = true; P.meter = Math.min(100, P.meter + 3); }
+      if (G.hitMinion(m, Math.round(d.dmg * L().dmg), P.dir, d.heavy)) { any = true; P.meter = Math.min(100, P.meter + 3); }
     }
     if (b && !b.dead && b.hurt && !b.untouchable && !b.def.ghost && overlap(rect, b.hurt())) {
       if (!P.atk.hit || P.atk.multi) {
         P.atk.hit = true;
         const heavy = d.heavy;
-        if (G.hitBoss(d.dmg, { dir: P.dir, heavy, poise: d.poise, x: Math.min(Math.max(P.x + P.dir * 60, b.x - 30), b.x + 30), y: P.y - 70, kind: P.atk.kind })) {
+        if (G.hitBoss(d.dmg * L().dmg, { dir: P.dir, heavy, poise: d.poise * L().poise, x: Math.min(Math.max(P.x + P.dir * 60, b.x - 30), b.x + 30), y: P.y - 70, kind: P.atk.kind })) {
           any = true;
           P.meter = Math.min(100, P.meter + (heavy ? 9 : 5));
           if (P.atk.kind === "air" || P.atk.kind === "dive") { P.vy = Math.min(P.vy, -240); }
@@ -127,7 +132,13 @@
 
     if (p.st === "dead") { p.vy += GRAV * dt; p.y += p.vy * dt; if (p.y > FLOOR) { p.y = FLOOR; p.vy = 0; } p.vx *= .92; p.x += p.vx * dt; return; }
     if (G.mode === "ko" && G.boss && G.boss.dead) { if (p.st === "attack" && p.atk) p.atk.t += dt; p.y = Math.min(FLOOR, p.y + 400 * dt); p.onGround = p.y >= FLOOR; buildPlayerRig(Math.abs(p.vx) > 10 ? 1 : 0); return; }
-    if (G.mode === "intro") p.vx *= .8;
+    // cinemáticas: o Caio fica travado (entrada da luta e a chegada do Sr. Gilberto)
+    if (G.mode === "intro" || (G.finale && G.finale.gil)) {
+      p.st = "free"; p.atk = null; p.vx *= .8; p.x += p.vx * dt; p.vy += GRAV * dt; p.y += p.vy * dt;
+      if (p.y >= FLOOR) { p.y = FLOOR; p.vy = 0; p.onGround = true; }
+      if (G.finale && G.finale.gil) p.dir = sign(G.finale.gil.x - p.x) || p.dir;
+      buildPlayerRig(0); return;
+    }
 
     switch (p.st) {
       case "free": {
@@ -317,11 +328,11 @@
       const f = G.friendly[i]; f.life -= DT; f.x += f.vx * DT;
       const r = [f.x - f.w / 2, f.y - f.h / 2, f.w, f.h];
       for (const pr of G.projs) if (!pr.solid && !pr.dead && overlap(r, G.projBox(pr))) { pr.dead = true; fx.spark(pr.x, pr.y, "#fff", 6); }
-      for (const m of G.minions) if (!m.dead && !m.intangible && !f.hit.has(m) && overlap(r, G.minionBox(m))) { f.hit.add(m); G.hitMinion(m, f.dmg, f.dir, true); }
+      for (const m of G.minions) if (!m.dead && !m.intangible && !f.hit.has(m) && overlap(r, G.minionBox(m))) { f.hit.add(m); G.hitMinion(m, Math.round(f.dmg * L().dmg), f.dir, true); }
       const b = G.boss;
       if (b && !b.dead && b.hurt && !f.hit.has("b") && overlap(r, b.hurt())) {
         f.hit.add("b");
-        G.hitBoss(f.dmg, { dir: f.dir, heavy: true, poise: f.kind === "ult" ? 99 : 20, x: b.x, y: b.y - 90, kind: f.kind, free: true });
+        G.hitBoss(f.dmg * L().dmg, { dir: f.dir, heavy: true, poise: f.kind === "ult" ? 99 : 20, x: b.x, y: b.y - 90, kind: f.kind, free: true });
       }
       if (Math.random() < .6) fx.spark(f.x, f.y + rnd(-f.h / 2, f.h / 2), f.kind === "ult" ? "#ffd34d" : "#bfe9ff", 1, .6);
       if (f.life <= 0 || f.x < -150 || f.x > W + 150) G.friendly.splice(i, 1);
@@ -362,7 +373,7 @@
     p.rig = {
       x: p.x, y: p.y, dir: p.dir, s: 1, style: HERO, head: G.img["hero-cutout"], t: p.t, phase: p.phase, moving,
       air: !p.onGround && p.st !== "attack" || (!p.onGround && p.st === "attack" && p.atk.kind !== "low"), vy: p.vy, lean: pp.lean, crouch: pp.crouch, armF: pp.armF, armB: pp.armB,
-      prop: { kind: "sword", ang: pp.propAng, glow: p.glow, scale: 1 }, capeDrag: p.capeDrag, flash: p.flash,
+      prop: { kind: "sword", ang: pp.propAng, glow: p.glow, scale: (L().skin && L().skin.scale) || 1, skin: L().skin, t: p.t }, capeDrag: p.capeDrag, flash: p.flash,
       sx: 1 - p.squash * .1, sy: 1 + p.squash * .14, tilt: p.st === "hurt" ? -.3 : p.st === "thrown" ? -.6 + Math.sin(p.t * 30) * .3 : p.st === "grabbed" ? .35 : 0
     };
     if (p.inv > 0 && p.st !== "dash" && Math.floor(p.t * 24) % 2 === 0 && p.st !== "special") p.rig.alpha = .45;
@@ -371,7 +382,7 @@
   function doParry(srcX, dmg) {
     const p = P;
     p.parryT = 0; p.inv = .45; G.parried = true;
-    const heal = Math.round(4 + dmg * .35);
+    const heal = Math.round((4 + dmg * .35) * (L().parryHeal || 1) * P.maxHp / 100);
     p.hp = Math.min(p.maxHp, p.hp + heal); p.meter = Math.min(100, p.meter + 14);
     G.stats.parries = (G.stats.parries || 0) + 1;
     const x = (p.x + srcX) / 2, y = p.y - 70;
@@ -389,7 +400,7 @@
     if (p.st === "dead") return false;
     // PARRY: atacar no instante certo bloqueia o golpe e recupera vida
     if (!force && p.parryT > 0 && (p.st === "attack" || p.st === "dive")) { doParry(srcX, dmg); return false; }
-    dmg = Math.round(dmg * (G.dmgMul || 1));
+    dmg = Math.max(1, Math.round(dmg * (G.dmgMul || 1) * L().def));
     p.hp -= dmg; p.dmgTaken += dmg; p.inv = .8; p.flash = 1; p.combo = 0;
     if (G.tut) p.hp = Math.max(p.hp, 25);
     p.st = "hurt"; p.hurtT = .3; p.atk = null; p.vx = (p.x < srcX ? -1 : 1) * 300; p.vy = -330; p.onGround = false;
@@ -399,6 +410,11 @@
     fx.text(p.x, p.y - 130, "-" + Math.round(dmg), "#ff6a78", 24);
     G.combo.n = 0; G.combo.t = 0;
     try { navigator.vibrate && navigator.vibrate(20); } catch (_) { }
+    if (p.hp <= 0 && L().revive && !p.revived && !G.tut) { // SEGUNDO FÔLEGO
+      p.revived = true; p.hp = Math.round(p.maxHp * .35); p.inv = 2.2; p.meter = Math.min(100, p.meter + 30);
+      fx.flash(.7, "#7dffa8"); fx.shake(14); fx.ring(p.x, p.y - 60, 140, "#7dffa8", .5, 8); A.sfx("phase");
+      fx.text(p.x, p.y - 160, "SEGUNDO FÔLEGO!", "#7dffa8", 32, 1.4); fx.text(p.x, p.y - 125, "UM CAFÉ SALVOU O CAIO", "#fff", 16, 1.4);
+    }
     if (p.hp <= 0) { p.hp = 0; G.mode = "dead"; G.deadT = 0; G.deadDone = false; G.timeScale = .4; G.tsT = 1.2; A.sfx("lose"); A.stop(); p.st = "dead"; p.vy = -520; p.vx = (p.x < srcX ? -1 : 1) * 260; G.onPlayerDead && G.onPlayerDead(); }
     return true;
   };
@@ -655,7 +671,7 @@
   }
   G.hitBoss = function (dmg, o = {}) {
     const b = G.boss;
-    if (!b || b.dead || (b.inv > 0 && !o.via) || (b.untouchable && !o.via) || (b.def.ghost && !o.via)) return false;
+    if (!b || b.dead || b.intro || G.cine || (b.inv > 0 && !o.via) || (b.untouchable && !o.via) || (b.def.ghost && !o.via)) return false;
     const d = dmg * (b.stun > 0 ? 1.25 : 1) * (b.def.armorMul && b.armor ? b.def.armorMul : 1) * (b.dmgTakenMul || 1);
     b.hp -= d; b.flash = .14; if (b.poiseLock <= 0 && b.stun <= 0) b.poise += (o.poise ?? dmg);
     if (!b.armor && !b.noStagger) b.kx = (o.dir || 1) * (o.heavy ? 5 : 2);
@@ -689,7 +705,7 @@
     fx.bits(b.x, FLOOR - 100, ["#ffd34d", "#fff", b.def.color], 30, 1.6, "star");
     b.say(b.def.phaseSay ? b.def.phaseSay[b.phase - 1] : "AGORA É PRA VALER!", 2);
     G.banner("FASE " + (b.phase + 1), b.def.name, "#ff7a7a");
-    P.hp = Math.min(P.maxHp, P.hp + 6); P.meter = Math.min(100, P.meter + 15); fx.text(P.x, P.y - 140, "+6 VIGOR", "#7dffa8", 22);
+    const vg = Math.round(P.maxHp * .1); P.hp = Math.min(P.maxHp, P.hp + vg); P.meter = Math.min(100, P.meter + 15); fx.text(P.x, P.y - 140, "+" + vg + " VIGOR", "#7dffa8", 22);
     A.intensity = Math.min(2, b.phase); if (b.def.onPhase) b.def.onPhase(b);
   }
   function killBoss(b) {
@@ -1020,7 +1036,7 @@
     G.salon = index; G.arena = G.ARENAS[index]; G.arena.beltDir = 1;
     G.clearThreats(); fx.clear(); G.friendly.length = 0; G.killMinions(false);
     G.windT = 0; G.invertT = 0; G.grabPos = null; G.tut = null; G.cine = null; G.finale = null;
-    G.dmgMul = (1.25 + index * .025) * (def.dmgMul || 1);
+    G.dmgMul = (1.12 + index * .022) * (def.dmgMul || 1);
     G.room = null;
     G.resetPlayer(hpKeep ?? 100, 20);
     G.boss = G.makeBoss(def); G.boss.x = 700; G.boss.face = -1; G.boss.h = 700;
@@ -1116,9 +1132,11 @@
     if (b) b.update();
     if (G.windT > 0) { G.windT -= DT; if (Math.random() < .5) fx.line(G.windV > 0 ? rnd(0, W / 2) : rnd(W / 2, W), rnd(FLOOR - 200, FLOOR - 10), G.windV * .12, "rgba(230,220,190,.8)"); }
     if (G.invertT > 0 && G.mode === "fight") G.invertT -= DT;
+    const m0 = P.meter;
     updatePlayer();
     updateSpecials();
     updateProjs(); updateHazs(); updateMinions();
+    if (P.meter > m0 && L().meter !== 1) P.meter = Math.min(100, m0 + (P.meter - m0) * L().meter);
     if (G.tut) { tutUpdate(); if (input.pressed("skip", 2)) { input.consume("skip"); G.endTutorial(true); } }
     if (G.arena.update) G.arena.update(G.arena);
     if (G.mode === "dead") { G.deadT += DT; if (G.deadT > 1.5 && !G.deadDone) { G.deadDone = true; G.onLose && G.onLose(); } }

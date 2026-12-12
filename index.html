@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="assets/icon-192.png">
   <link rel="apple-touch-icon" href="assets/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="stylesheet" href="styles.css?v=15">
 </head>
 <body>
   <div id="stage">
@@ -29,14 +29,26 @@
       <nav class="menu">
         <button class="btn big" id="bPlay"><span id="bPlayTxt">JOGAR</span><i>⚔</i></button>
         <button class="btn" id="bSelect">SALÕES <i>🏰</i></button>
+        <button class="btn shopbtn" id="bShop">LOJA <i>🛒</i></button>
         <button class="btn" id="bTut">TUTORIAL <i>🎯</i></button>
         <button class="btn" id="bHelp">COMO JOGAR <i>⌨</i></button>
         <button class="btn" id="bCtrl">CONTROLES: CLÁSSICO <i>🎮</i></button>
         <button class="btn install hidden" id="bInstall">BAIXAR PARA ANDROID <i>📲</i></button>
       </nav>
+      <div class="pill coins" id="lobbyCoins">📎 0</div>
       <button class="btn sq top" id="bSound" title="Som">♫</button>
       <button class="btn sq top" id="bFull" title="Tela cheia">⛶</button>
       <div class="lobby-hint" id="lobbyHint">A D mover · W pular · J atacar (na hora certa = PARRY) · K esquivar · L especial · ↓ + J no ar = golpe pra baixo</div>
+    </section>
+
+    <!-- LOJA -->
+    <section class="screen hidden" id="sShop">
+      <header class="bar"><button class="btn sm" id="shopBack">◀ VOLTAR</button><h2>ALMOXARIFADO</h2><div id="shopCoins" class="pill">📎 0</div></header>
+      <div class="shop">
+        <div class="shop-col"><h3>MELHORIAS <small>permanentes</small></h3><div id="shopUps"></div></div>
+        <div class="shop-col"><h3>LÁPIS DO CAIO <small>equipe um</small></h3><div id="shopPens" class="pens"></div></div>
+      </div>
+      <div class="shop-hint">Ganhe 📎 CLIPES vencendo salões (rank melhor = mais clipes). Perdendo você ainda leva alguns.</div>
     </section>
 
     <!-- SELEÇÃO DE SALÃO -->
@@ -141,11 +153,11 @@
   </div>
   <div id="rotate"><div><b>↻</b><p>Gire o celular<br>para lutar</p></div></div>
 
-  <script src="js/core.js?v=13"></script>
-  <script src="js/draw.js?v=13"></script>
-  <script src="js/arenas.js?v=13"></script>
-  <script src="js/engine.js?v=13"></script>
-  <script src="js/bosses.js?v=13"></script>
-  <script src="js/ui.js?v=13"></script>
+  <script src="js/core.js?v=15"></script>
+  <script src="js/draw.js?v=15"></script>
+  <script src="js/arenas.js?v=15"></script>
+  <script src="js/engine.js?v=15"></script>
+  <script src="js/bosses.js?v=15"></script>
+  <script src="js/ui.js?v=15"></script>
 </body>
 </html>

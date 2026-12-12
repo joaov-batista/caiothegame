@@ -122,3 +122,27 @@ kbd{display:inline-block;min-width:26px;text-align:center;padding:3px 7px;border
 .menu .btn.big{font-size:24px;padding:15px 30px}
 @media (max-height:460px){.menu{bottom:40px;gap:7px;width:420px}.menu .btn:not(.big){font-size:13px;padding:8px 10px}.menu .btn.big{font-size:20px;padding:11px 24px}.lobby-hint{display:none}}
 .end-txt{max-width:520px;margin:6px auto 14px;font-size:14px;line-height:1.45;opacity:.9}
+
+/* lobby: 3 colunas com a loja */
+.menu{grid-template-columns:1fr 1fr 1fr;width:480px}
+.menu #bCtrl{grid-column:span 2}
+.menu .btn:not(.big){font-size:14px;padding:10px 8px}
+.btn.shopbtn{background:linear-gradient(#9affb0,#2fb85a);box-shadow:0 5px 0 #145a28,0 8px 14px rgba(0,0,0,.45)}
+.coins{position:absolute;top:14px;left:14px;font-size:17px}
+/* loja */
+#sShop{justify-content:flex-start;background:linear-gradient(rgba(5,8,26,.9),rgba(20,10,40,.95));padding:14px 24px}
+.shop{display:grid;grid-template-columns:1fr 1fr;gap:16px;width:100%;flex:1;min-height:0}
+.shop-col{min-height:0;overflow:auto;padding-right:4px}
+.shop-col h3{margin:0 0 8px;font-size:17px;letter-spacing:.12em;color:#ffe07a}.shop-col h3 small{font-size:11px;color:#9ac0ff;letter-spacing:.05em}
+.up{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.06);border:2px solid #2a2440;border-radius:12px;padding:7px 10px;margin-bottom:7px}
+.up .ic{font-size:24px;width:34px;text-align:center}
+.up .tx{flex:1;min-width:0}.up .tx b{display:block;font-size:14px}.up .tx span{font-size:11px;color:#cfd8ff}
+.pips{display:flex;gap:3px;margin-top:3px}.pips i{width:14px;height:6px;border-radius:3px;background:#2a2440}.pips i.on{background:#7dffa8}
+.up .btn,.pen .btn{font-size:13px;padding:8px 10px;white-space:nowrap}
+.btn.off{filter:grayscale(1) brightness(.7);cursor:not-allowed}
+.pens{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pen{background:rgba(255,255,255,.06);border:2px solid #2a2440;border-radius:12px;padding:8px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+.pen.eq{border-color:#7dffa8;box-shadow:0 0 14px rgba(125,255,168,.35)}
+.pen canvas{width:150px;height:40px}.pen b{font-size:13px}.pen span{font-size:11px;color:#cfd8ff;min-height:28px}
+.shop-hint{font-size:12px;opacity:.75;margin-top:8px}
+.coin-gain{color:#7dffa8}

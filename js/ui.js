@@ -6,13 +6,67 @@
   const $ = id => document.getElementById(id);
   const cv = $("cv"), ctx = cv.getContext("2d", { alpha: false });
   const stage = $("stage");
-  const SCREENS = ["sLoading", "sLobby", "sSelect", "sHelp", "sPause", "sResult", "sTransform", "sEnding"];
+  const SCREENS = ["sLoading", "sLobby", "sShop", "sSelect", "sHelp", "sPause", "sResult", "sTransform", "sEnding"];
   const show = (...ids) => { for (const s of SCREENS) $(s).classList.toggle("hidden", !ids.includes(s)); };
 
   /* ---------- save ---------- */
   let save = { cleared: [], best: {} };
   try { save = Object.assign(save, JSON.parse(localStorage.getItem("uc_save") || "{}")); } catch (_) { }
   const persist = () => { try { localStorage.setItem("uc_save", JSON.stringify(save)); } catch (_) { } };
+  /* ---------- LOJA: melhorias + lápis ---------- */
+  save.coins = save.coins || 0; save.up = save.up || {}; save.pens = save.pens || ["n2"]; save.pen = save.pen || "n2";
+  const UPS = [
+    { id: "vida", nome: "VIDA MÁXIMA", ic: "❤️", desc: n => "+20 de vida por nível · agora " + (150 + n * 20), max: 6, base: 100 },
+    { id: "forca", nome: "FORÇA DO TRAÇO", ic: "✏️", desc: n => "+8% de dano por nível · agora +" + n * 8 + "%", max: 5, base: 140 },
+    { id: "defesa", nome: "CRACHÁ BLINDADO", ic: "🛡️", desc: n => "-7% de dano recebido por nível · agora -" + Math.round((1 - Math.pow(.93, n)) * 100) + "%", max: 5, base: 140 },
+    { id: "especial", nome: "INSPIRAÇÃO", ic: "⭐", desc: n => "+15% de carga do especial · agora +" + n * 15 + "%", max: 4, base: 120 },
+    { id: "cafe", nome: "CAFEZINHO", ic: "☕", desc: n => "Cura entre salões · agora " + (50 + n * 15) + "% da vida", max: 3, base: 90 },
+    { id: "folego", nome: "SEGUNDO FÔLEGO", ic: "♻️", desc: () => "Ao morrer, volta com 35% da vida (1x por luta)", max: 1, base: 800 }
+  ];
+  const upCost = (u, n) => Math.round(u.base * (1 + n * .75) / 10) * 10;
+  const PENS = [
+    { id: "n2", nome: "Lápis Nº 2", desc: "O clássico do Caio. Sem bônus.", preco: 0, skin: null, fx: {} },
+    { id: "bic", nome: "Caneta BIC Azul", desc: "+25% de carga do especial", preco: 250, skin: { body: "#e8eef6", dark: "#c4cdd8", cap: "#2a5ad8", clip: "#2a5ad8", tip: "#2a5ad8", wood: "#d8dde4" }, fx: { meter: 1.25 } },
+    { id: "marca", nome: "Marca-Texto Neon", desc: "Parry 50% mais fácil e cura 50% mais", preco: 400, skin: { body: "#d8ff3a", dark: "#a8d81a", cap: "#9ad81a", tip: "#e8ff6a", wood: "#f4ffb0", glow: "#d8ff3a" }, fx: { parry: 1.5, parryHeal: 1.5 } },
+    { id: "lapiseira", nome: "Lapiseira 0.5", desc: "+15% de dano, -15 de vida", preco: 450, skin: { body: "#4a5260", dark: "#2a3038", eraser: "#f0f0f0", ferrule: "#c8ccd4", clip: "#c8ccd4", wood: "#c8ccd4", tip: "#1a1a1a" }, fx: { dmg: 1.15, hp: -15 } },
+    { id: "giz", nome: "Giz de Cera Gigante", desc: "Maior · +8% dano · atordoa 40% mais rápido", preco: 600, skin: { body: "#e8303e", dark: "#b81a28", eraser: "#e8303e", ferrule: "#f4f0e0", wood: "#e8303e", tip: "#b81a28", len: 64, scale: 1.18 }, fx: { dmg: 1.08, poise: 1.4 } },
+    { id: "arco", nome: "Lápis de Cor Arco-Íris", desc: "+10% de dano, +15% de especial", preco: 750, skin: { rainbow: true, glow: "#ff9aee" }, fx: { dmg: 1.1, meter: 1.15 } },
+    { id: "ouro", nome: "Caneta-Tinteiro de Ouro", desc: "+12% dano · -12% dano recebido · +25 vida", preco: 1500, skin: { body: "#ffd34d", dark: "#c99a16", cap: "#1a1a1a", clip: "#ffd34d", nib: "#ffe68a", glow: "#ffd34d" }, fx: { dmg: 1.12, def: .88, hp: 25 } }
+  ];
+  function applyLoadout() {
+    const u = save.up, pen = PENS.find(p => p.id === save.pen) || PENS[0], f = pen.fx;
+    G.loadout = {
+      maxHp: 150 + (u.vida || 0) * 20 + (f.hp || 0), dmg: (1 + (u.forca || 0) * .08) * (f.dmg || 1), def: Math.pow(.93, u.defesa || 0) * (f.def || 1),
+      meter: (1 + (u.especial || 0) * .15) * (f.meter || 1), parry: f.parry || 1, parryHeal: f.parryHeal || 1, poise: f.poise || 1,
+      revive: u.folego ? 1 : 0, skin: pen.skin
+    };
+  }
+  const coinTxt = () => "📎 " + save.coins;
+  function buildShop() {
+    $("shopCoins").textContent = coinTxt();
+    $("shopUps").innerHTML = ""; $("shopPens").innerHTML = "";
+    for (const u of UPS) {
+      const n = save.up[u.id] || 0, full = n >= u.max, c = upCost(u, n), can = !full && save.coins >= c;
+      const el = document.createElement("div"); el.className = "up";
+      el.innerHTML = `<div class="ic">${u.ic}</div><div class="tx"><b>${u.nome}</b><span>${u.desc(n)}</span><div class="pips">${Array.from({ length: u.max }, (_, k) => `<i class="${k < n ? "on" : ""}"></i>`).join("")}</div></div><button class="btn ${can ? "" : "off"}">${full ? "MÁXIMO" : "📎 " + c}</button>`;
+      el.querySelector("button").onclick = () => { if (!can) { A.sfx("wrong"); return; } save.coins -= c; save.up[u.id] = n + 1; persist(); applyLoadout(); A.sfx("right"); buildShop(); };
+      $("shopUps").appendChild(el);
+    }
+    for (const p of PENS) {
+      const own = save.pens.includes(p.id), eq = save.pen === p.id, can = own || save.coins >= p.preco;
+      const el = document.createElement("div"); el.className = "pen" + (eq ? " eq" : "");
+      el.innerHTML = `<canvas width="300" height="80"></canvas><b>${p.nome}</b><span>${p.desc}</span><button class="btn ${can || eq ? "" : "off"}">${eq ? "EQUIPADO ✔" : own ? "EQUIPAR" : "📎 " + p.preco}</button>`;
+      const cv = el.querySelector("canvas"), c = cv.getContext("2d"); c.translate(40, 40); c.scale(2.1, 2.1); G.drawProp(c, "sword", 0, { skin: p.skin, t: performance.now() / 1000 });
+      el.querySelector("button").onclick = () => {
+        if (eq) return;
+        if (!own) { if (save.coins < p.preco) { A.sfx("wrong"); return; } save.coins -= p.preco; save.pens.push(p.id); }
+        save.pen = p.id; persist(); applyLoadout(); A.sfx("right"); buildShop();
+      };
+      $("shopPens").appendChild(el);
+    }
+  }
+  /** clipes ganhos; retorna o valor para mostrar no resultado */
+  function earn(n) { save.coins += n; persist(); return n; }
   const unlocked = () => Math.min(G.BOSSES.length - 1, (save.cleared.length ? Math.max(...save.cleared) + 1 : 0));
   const nextSalon = () => { const n = G.BOSSES.length; for (let i = 0; i < n; i++) if (!save.cleared.includes(i)) return i; return n - 1; };
 
@@ -120,6 +174,7 @@
   function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 
   function refreshLobby() {
+    $("lobbyCoins").textContent = coinTxt();
     const n = save.cleared.length, nx = nextSalon(), def = G.BOSSES[nx];
     $("lobbyInfo").innerHTML = `<b>${n >= G.BOSSES.length ? "CAMPANHA COMPLETA" : "PRÓXIMO SALÃO " + String(nx + 1).padStart(2, "0")}</b><span>${def.name}</span><small>${G.ARENAS[nx].name} · ${n}/${G.BOSSES.length} salões vencidos</small>`;
     $("bPlayTxt").textContent = n === 0 ? "JOGAR" : n >= G.BOSSES.length ? "JOGAR DE NOVO" : "CONTINUAR";
@@ -134,7 +189,7 @@
       d.style.background = `linear-gradient(160deg, ${hexA(b.color, 1)}, ${ar.pal[0]})`;
       const best = save.best[i];
       d.innerHTML = `<span class="no">${String(i + 1).padStart(2, "0")}</span>${best ? `<span class="rk">${best.rank}</span>` : ""}<img src="${b.card || "assets/" + b.face + ".webp"}" alt=""><div class="nm">${b.name}</div><div class="ar">${ar.name}</div>`;
-      if (i <= un) d.onclick = () => { A.sfx("ok"); startFight(i, i === 0 ? 100 : Math.max(60, Math.min(100, 70))); };
+      if (i <= un) d.onclick = () => { A.sfx("ok"); startFight(i, 100); };
       grid.appendChild(d);
     });
     $("selProg").textContent = `★ ${save.cleared.length} / ${G.BOSSES.length}`;
@@ -147,7 +202,7 @@
     fx.clear();
   }
   function startFight(i, hp, tutorial) {
-    A.init(); entryHp = hp ?? 100; G.entryIndex = i;
+    A.init(); entryHp = hp ?? 100; G.entryIndex = i; applyLoadout();
     state = "fight"; show();
     G.isTouch = isTouch;
     G.startFight(i, entryHp);
@@ -164,17 +219,19 @@
     const par = def.hp / 9;
     const pts = 100 - dmg * .75 - Math.max(0, tm - par) * .6 + Math.min(10, (st.maxCombo || 0) * .4);
     const rank = pts >= 86 ? "S" : pts >= 68 ? "A" : pts >= 48 ? "B" : "C";
+    const first = !save.cleared.includes(i);
+    const gain = earn(Math.round((40 + i * 8 + ({ S: 60, A: 40, B: 20, C: 0 })[rank]) * (first ? 1.5 : 1)));
     if (!save.cleared.includes(i)) save.cleared.push(i);
     const prev = save.best[i];
     const order = "CBAS";
     if (!prev || order.indexOf(rank) > order.indexOf(prev.rank) || (order.indexOf(rank) === order.indexOf(prev.rank) && tm < prev.time)) save.best[i] = { rank, time: Math.round(tm) };
     persist();
     A.sfx("win"); A.stop();
-    const nextHp = Math.min(100, G.P.hp + 40);
+    const nextHp = Math.min(100, Math.round(G.P.hp / G.P.maxHp * 100) + 50 + (save.up.cafe || 0) * 15);
     const ended = i >= G.BOSSES.length - 1;
     $("touch").classList.add("hidden");
     const mm = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-    const stats = `<div><b>${mm(tm)}</b><span>TEMPO</span></div><div><b>${Math.round(dmg)}</b><span>DANO TOMADO</span></div><div><b>${st.hits}</b><span>GOLPES</span></div><div><b>${st.maxCombo || 0}</b><span>MAIOR COMBO</span></div>`;
+    const stats = `<div><b>${mm(tm)}</b><span>TEMPO</span></div><div><b>${Math.round(dmg)}</b><span>DANO TOMADO</span></div><div><b>${st.hits}</b><span>GOLPES</span></div><div><b>${st.maxCombo || 0}</b><span>MAIOR COMBO</span></div><div><b class="coin-gain">+${gain} 📎</b><span>CLIPES${first ? " (1ª VEZ ×1.5)" : ""}</span></div>`;
     if (ended) {
       $("eStats").innerHTML = stats; show("sEnding"); state = "result";
       const cf = $("confetti"); cf.innerHTML = ""; for (let n = 0; n < 60; n++) { const e = document.createElement("i"); e.style.left = Math.random() * 100 + "%"; e.style.background = ["#ffd34d", "#ff6a7a", "#7fd8ff", "#9aff8a", "#fff"][n % 5]; e.style.animationDuration = 2 + Math.random() * 3 + "s"; e.style.animationDelay = -Math.random() * 4 + "s"; cf.appendChild(e); }
@@ -196,7 +253,7 @@
     $("touch").classList.add("hidden");
     $("rKicker").textContent = "O CASTELO FICOU COM O KIT"; $("rTitle").textContent = "DERROTADO"; $("rRank").textContent = "☠";
     const mm = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-    const b = G.boss; $("rStats").innerHTML = `<div><b>${b ? Math.round(b.hp / b.maxHp * 100) : 0}%</b><span>VIDA DO CHEFE</span></div><div><b>${mm(G.stats.time)}</b><span>TEMPO</span></div><div><b>${G.stats.hits}</b><span>GOLPES</span></div><div><b>${G.stats.maxCombo || 0}</b><span>MAIOR COMBO</span></div>`;
+    const b = G.boss, gain = G.tut ? 0 : earn(10 + Math.round((b ? 1 - b.hp / b.maxHp : 0) * 40)); $("rStats").innerHTML = `<div><b class="coin-gain">+${gain} 📎</b><span>CLIPES</span></div><div><b>${b ? Math.round(b.hp / b.maxHp * 100) : 0}%</b><span>VIDA DO CHEFE</span></div><div><b>${mm(G.stats.time)}</b><span>TEMPO</span></div><div><b>${G.stats.hits}</b><span>GOLPES</span></div><div><b>${G.stats.maxCombo || 0}</b><span>MAIOR COMBO</span></div>`;
     $("rNext").classList.add("hidden"); $("rRetry").onclick = () => { A.sfx("ui"); startFight(G.salon, entryHp); };
     show("sResult"); state = "result";
   };
@@ -209,6 +266,8 @@
   /* ---------- botões ---------- */
   $("bPlay").onclick = () => { A.init(); A.sfx("ok"); const n = save.cleared.length; if (n >= G.BOSSES.length) startFight(0, 100); else if (n === 0 && !save.tutDone) startFight(0, 100, true); else startFight(nextSalon(), 100); };
   $("bTut").onclick = () => { A.init(); A.sfx("ok"); startFight(0, 100, true); };
+  $("bShop").onclick = () => { A.init(); A.sfx("ui"); buildShop(); state = "shop"; show("sShop"); };
+  $("shopBack").onclick = () => { A.sfx("ui"); toLobby(); };
   $("bSelect").onclick = () => { A.init(); A.sfx("ui"); buildGrid(); state = "select"; show("sSelect"); };
   $("bHelp").onclick = () => { A.init(); A.sfx("ui"); show("sHelp"); state = "help"; };
   $("helpBack").onclick = () => { A.sfx("ui"); toLobby(); };

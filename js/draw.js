@@ -49,16 +49,21 @@
 
   /* ---------- ARMAS / PROPS (apontam para +x, origem na mão) ---------- */
   const PROPS = {
-    sword(c, t, o) { // lápis-espada
-      const g = o.glow || 0;
-      if (g) { c.shadowColor = "#ffd34d"; c.shadowBlur = 14 + g * 14; }
-      c.fillStyle = "#ee8a9a"; rr(c, -17, -5.5, 14, 11, 3); c.fill(); ol(c, 2);
-      c.fillStyle = "#aeb8c4"; c.fillRect(-4, -6, 7, 12); ol(c, 2);
-      c.fillStyle = "#f6c431"; c.fillRect(3, -6, 54, 12); c.fillStyle = "#d99a16"; c.fillRect(3, 1.5, 54, 4.5);
-      c.fillStyle = "rgba(255,255,255,.5)"; c.fillRect(3, -4.5, 54, 2);
-      c.beginPath(); c.rect(3, -6, 54, 12); ol(c, 2);
-      c.fillStyle = "#f1d3a1"; c.beginPath(); c.moveTo(57, -6); c.lineTo(80, 0); c.lineTo(57, 6); c.closePath(); c.fill(); ol(c, 2);
-      c.fillStyle = "#2d2733"; c.beginPath(); c.moveTo(72, -2.2); c.lineTo(85, 0); c.lineTo(72, 2.2); c.closePath(); c.fill();
+    sword(c, t, o) { // lápis-espada (a "skin" vem do lápis equipado na loja)
+      const g = o.glow || 0, k = o.skin || {}, tt = o.t || 0;
+      const body = k.body || "#f6c431", dark = k.dark || "#d99a16", eraser = k.eraser || "#ee8a9a", wood = k.wood || "#f1d3a1", tip = k.tip || "#2d2733", len = k.len || 54;
+      if (g || k.glow) { c.shadowColor = k.glow || "#ffd34d"; c.shadowBlur = 10 + g * 14 + (k.glow ? 8 + 4 * Math.sin(tt * 6) : 0); }
+      if (k.cap) { c.fillStyle = k.cap; rr(c, -19, -6.5, 16, 13, 3); c.fill(); ol(c, 2); }
+      else { c.fillStyle = eraser; rr(c, -17, -5.5, 14, 11, 3); c.fill(); ol(c, 2); c.fillStyle = k.ferrule || "#aeb8c4"; c.fillRect(-4, -6, 7, 12); ol(c, 2); }
+      if (k.rainbow) { const cols = ["#ff4a5a", "#ff9a3a", "#ffe14a", "#5adf6a", "#4aa8ff", "#a06aff"]; const sw = len / cols.length; cols.forEach((col, i) => { c.fillStyle = col; c.fillRect(3 + i * sw, -6, sw + .5, 12); }); }
+      else { c.fillStyle = body; c.fillRect(3, -6, len, 12); c.fillStyle = dark; c.fillRect(3, 1.5, len, 4.5); }
+      if (k.clip) { c.fillStyle = k.clip; c.fillRect(-2, -10, 26, 4); ol(c, 1.5); }
+      c.fillStyle = "rgba(255,255,255,.5)"; c.fillRect(3, -4.5, len, 2);
+      c.beginPath(); c.rect(3, -6, len, 12); ol(c, 2);
+      const e = 3 + len;
+      if (k.nib) { c.fillStyle = k.nib; c.beginPath(); c.moveTo(e, -6); c.lineTo(e + 26, 0); c.lineTo(e, 6); c.closePath(); c.fill(); ol(c, 2); c.strokeStyle = "#5a4010"; c.lineWidth = 1.5; c.beginPath(); c.moveTo(e + 4, 0); c.lineTo(e + 22, 0); c.stroke(); }
+      else { c.fillStyle = wood; c.beginPath(); c.moveTo(e, -6); c.lineTo(e + 23, 0); c.lineTo(e, 6); c.closePath(); c.fill(); ol(c, 2);
+        c.fillStyle = tip; c.beginPath(); c.moveTo(e + 15, -2.2); c.lineTo(e + 28, 0); c.lineTo(e + 15, 2.2); c.closePath(); c.fill(); }
       c.shadowBlur = 0;
     },
     stamp(c) {
